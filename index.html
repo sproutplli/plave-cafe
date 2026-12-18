@@ -1,0 +1,1993 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="PLAVE 생카 허브" />
+  <meta name="theme-color" content="#8b5cf6" />
+  <title>PLAVE 생카 운영진 허브</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <style>
+    :root {
+      --theme: #8b5cf6;
+      --theme-soft: #f5f3ff;
+      --theme-border: #ddd6fe;
+    }
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .t-bg { background-color: var(--theme); }
+    .t-text { color: var(--theme); }
+    .t-soft { background-color: var(--theme-soft); }
+    .t-border { border-color: var(--theme-border); }
+    .t-ring:focus { outline: none; box-shadow: 0 0 0 3px var(--theme-border); border-color: var(--theme); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    #floor-stage {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .map-stamp {
+      touch-action: none;
+      transition: box-shadow 0.15s ease;
+    }
+    .map-stamp.dragging {
+      z-index: 50;
+      box-shadow: 0 12px 24px rgba(15, 23, 42, 0.25), 0 0 0 3px var(--theme);
+    }
+    .starry-bg {
+      background: radial-gradient(circle at 20% 20%, rgba(139, 92, 246, 0.28), transparent 45%),
+                  radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.22), transparent 40%),
+                  radial-gradient(circle at 50% 85%, rgba(236, 72, 153, 0.22), transparent 50%),
+                  linear-gradient(160deg, #0f172a 0%, #1e1b4b 55%, #1e293b 100%);
+    }
+    .pb-safe {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+
+  <!-- Root Container -->
+  <div id="root" class="flex-1 flex flex-col"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[80] bg-slate-900/95 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-xl opacity-0 pointer-events-none transition-opacity duration-200 whitespace-nowrap max-w-[90vw] truncate"></div>
+
+  <!-- Modal / Drawer Overlay -->
+  <div id="modal-backdrop" class="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-xs hidden items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="modal-panel" class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 max-h-[88vh] overflow-y-auto"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. SUPABASE CONFIGURATION
+    // =========================================================================
+    const SUPABASE_URL = 'https://horcrvjqjmtdnbeipnjl.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_HHNh9QzGVmVIKBVgbHvimA_Rcnjstaw';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    });
+
+    // =========================================================================
+    // 2. CONSTANTS & DEFAULTS
+    // =========================================================================
+    const MEMBERS = [
+      { name: '예준', emoji: '💙', color: '#3b82f6', soft: '#eff6ff', border: '#bfdbfe' },
+      { name: '노아', emoji: '💜', color: '#8b5cf6', soft: '#f5f3ff', border: '#ddd6fe' },
+      { name: '밤비', emoji: '🩷', color: '#ec4899', soft: '#fdf2f8', border: '#fbcfe8' },
+      { name: '은호', emoji: '❤️', color: '#ef4444', soft: '#fef2f2', border: '#fecaca' },
+      { name: '하민', emoji: '🖤', color: '#10b981', soft: '#ecfdf5', border: '#a7f3d0' }
+    ];
+
+    const STAMPS = [
+      { type: 'table',     icon: '🪑', label: '테이블' },
+      { type: 'poster',    icon: '🖼️', label: '포스터' },
+      { type: 'standee',   icon: '🧍', label: '등신대' },
+      { type: 'photozone', icon: '📸', label: '포토존' },
+      { type: 'garland',   icon: '🎀', label: '가랜드' },
+      { type: 'luckydraw', icon: '🎁', label: '럭드존' },
+      { type: 'banner',    icon: '🚩', label: '배너' },
+      { type: 'memo',      icon: '📝', label: '메모' }
+    ];
+
+    const TASK_CATS = ['일반', '미디어', '발주', '현장', '철수'];
+    const OPINION_CATS = ['데코', '특전', '이벤트', '운영'];
+    const INV_TYPES = ['특전', '럭키드로우', '판매', '나눔'];
+    const INV_STATUSES = ['준비중', '발주완료', '배송완료', '현장배부중', '소진'];
+
+    const DEFAULT_CAFE_INFO = {
+      address: '325 Fifth Ave, New York, NY 10016',
+      storePhone: '646-360-3650',
+      email: 'koreatown@xingfutang.com',
+      managerMisa: '917-669-7235',
+      managerMiho: '917-669-6572',
+      setupWeekend: '10:00 AM',
+      setupWeekday: '11:00 AM',
+      eventEnd: '5:00 PM',
+      teardownEnd: '6:00 PM'
+    };
+
+    // =========================================================================
+    // 3. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      authLoading: true,
+      session: null,
+      accessState: 'logged_out', // 'logged_out' | 'approved' | 'unregistered' | 'pending'
+      currentStaff: null,        // { email, name, role, status }
+      staffList: [],
+
+      projects: [],
+      activeProjectId: null,
+      activeTab: 'home',         // 'home' | 'map' | 'plan' | 'inventory' | 'expenses' | 'admin'
+      planSubTab: 'tasks',       // 'tasks' | 'opinions'
+      taskFilter: 'all',         // 'all' | 'todo' | 'done'
+
+      proposals: [],
+      activeProposalId: null,
+      showSafeZones: true,
+      mapSaveStatus: '',
+
+      tasks: [],
+      opinions: [],
+      inventory: [],
+      expenses: [],
+      splitCount: 4,
+      editingContacts: false,
+
+      realtimeChannel: null,
+      pendingChannel: null,
+      seeding: false
+    };
+
+    // =========================================================================
+    // 4. UTILITIES
+    // =========================================================================
+    function esc(v) {
+      return String(v ?? '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0'), 2600);
+    }
+
+    function copyText(text, msg = '복사되었습니다!') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(msg);
+      } catch (e) {
+        showToast('복사에 실패했습니다.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function openModal(html) {
+      const bg = document.getElementById('modal-backdrop');
+      const panel = document.getElementById('modal-panel');
+      panel.innerHTML = html;
+      bg.classList.remove('hidden');
+      bg.classList.add('flex');
+    }
+
+    function closeModal() {
+      const bg = document.getElementById('modal-backdrop');
+      bg.classList.add('hidden');
+      bg.classList.remove('flex');
+    }
+
+    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-backdrop') closeModal();
+    });
+
+    function getActiveProject() {
+      return state.projects.find(p => p.id === state.activeProjectId) || state.projects[0] || null;
+    }
+
+    function getMemberMeta(memberName) {
+      return MEMBERS.find(m => m.name === memberName) || MEMBERS[1];
+    }
+
+    function applyTheme() {
+      const proj = getActiveProject();
+      const meta = proj ? getMemberMeta(proj.member_name) : MEMBERS[1];
+      const color = proj?.theme_color || meta.color;
+      document.documentElement.style.setProperty('--theme', color);
+      document.documentElement.style.setProperty('--theme-soft', meta.soft);
+      document.documentElement.style.setProperty('--theme-border', meta.border);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.setAttribute('content', color);
+    }
+
+    function isSandboxOrFile() {
+      const p = window.location.protocol;
+      return p === 'file:' || p === 'about:' || window.self !== window.top;
+    }
+
+    // =========================================================================
+    // 5. AUTHENTICATION & ACCESS GATE
+    // =========================================================================
+    function cleanupChannels() {
+      if (state.realtimeChannel) {
+        sb.removeChannel(state.realtimeChannel);
+        state.realtimeChannel = null;
+      }
+      if (state.pendingChannel) {
+        sb.removeChannel(state.pendingChannel);
+        state.pendingChannel = null;
+      }
+    }
+
+    async function handleSession(session) {
+      state.session = session;
+
+      if (!session || !session.user) {
+        cleanupChannels();
+        state.accessState = 'logged_out';
+        state.currentStaff = null;
+        state.authLoading = false;
+        render();
+        return;
+      }
+
+      state.authLoading = true;
+      render();
+
+      try {
+        const userEmail = (session.user.email || '').toLowerCase();
+        const { data: rows, error } = await sb
+          .from('allowed_staff')
+          .select('*')
+          .order('created_at', { ascending: true });
+
+        if (error) throw error;
+
+        const staffRows = rows || [];
+        const matched = staffRows.find(r => (r.email || '').toLowerCase() === userEmail);
+
+        if (!matched) {
+          // Case B: Not found in allowed_staff -> Request Access screen
+          cleanupChannels();
+          state.accessState = 'unregistered';
+          state.currentStaff = null;
+          state.authLoading = false;
+          render();
+          return;
+        }
+
+        if (matched.status !== 'approved') {
+          // Case C: Pending approval -> Waiting screen + Realtime unlock
+          state.accessState = 'pending';
+          state.currentStaff = matched;
+          state.authLoading = false;
+          subscribePendingUnlock(userEmail);
+          render();
+          return;
+        }
+
+        // Case A: Approved staff
+        cleanupChannels();
+        state.accessState = 'approved';
+        state.currentStaff = matched;
+        state.staffList = staffRows;
+        const approvedCount = staffRows.filter(s => s.status === 'approved').length;
+        state.splitCount = Math.max(1, approvedCount || 4);
+
+        await loadAllProjectsAndData();
+        setupMainRealtime();
+      } catch (err) {
+        console.error('Auth gate error:', err);
+        showToast('접근 권한 확인 중 오류가 발생했습니다.');
+        state.accessState = 'unregistered';
+      } finally {
+        state.authLoading = false;
+        render();
+      }
+    }
+
+    function subscribePendingUnlock(userEmail) {
+      if (state.pendingChannel) {
+        sb.removeChannel(state.pendingChannel);
+      }
+      const ch = sb.channel('pending-approval-' + userEmail);
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: 'allowed_staff' }, async (payload) => {
+        const row = payload.new || payload.old;
+        if (row && (row.email || '').toLowerCase() === userEmail) {
+          if (payload.new && payload.new.status === 'approved') {
+            showToast('🎉 새싹님이 입장을 승인했습니다!');
+            await handleSession(state.session);
+          } else if (payload.eventType === 'DELETE') {
+            showToast('입장 요청이 거절되었습니다.');
+            await handleSession(state.session);
+          }
+        }
+      });
+      ch.subscribe();
+      state.pendingChannel = ch;
+    }
+
+    async function loadAllProjectsAndData() {
+      const { data: projects, error } = await sb.from('projects').select('*').order('created_at', { ascending: true });
+      if (error) {
+        showToast('프로젝트를 불러오지 못했습니다.');
+        return;
+      }
+
+      if ((!projects || projects.length === 0) && state.currentStaff?.role === 'admin' && !state.seeding) {
+        state.seeding = true;
+        await seedStarterProject();
+        state.seeding = false;
+        const { data: seeded } = await sb.from('projects').select('*').order('created_at', { ascending: true });
+        state.projects = seeded || [];
+      } else {
+        state.projects = projects || [];
+      }
+
+      if (!state.activeProjectId || !state.projects.find(p => p.id === state.activeProjectId)) {
+        state.activeProjectId = state.projects[0]?.id || null;
+      }
+
+      if (state.activeProjectId) {
+        await loadProjectChildren(state.activeProjectId);
+      }
+    }
+
+    async function seedStarterProject() {
+      const staffName = state.currentStaff?.name || '새싹';
+      const { data: proj, error } = await sb.from('projects').insert({
+        member_name: '노아',
+        title: '2027 노아 생카 💜',
+        theme_color: '#8b5cf6',
+        event_date: '2027-02-10',
+        cafe_name: 'Xing Fu Tang (Koreatown NY)',
+        min_drinks_goal: 30,
+        min_sales_goal: 250,
+        current_drinks: 0,
+        cafe_info: DEFAULT_CAFE_INFO
+      }).select().single();
+
+      if (error || !proj) return;
+
+      const starterItems = [
+        {
+          id: 'st-1', type: 'table', icon: '🪑', label: '테이블 1 (영수증/컵홀더)',
+          x: 24, y: 26, note: '접이식 테이블 1 - 음료 영수증 확인 후 컵홀더 배부',
+          setupDone: false, cleanupDone: false,
+          comments: [{ author: staffName, text: '입구에서 바로 보이는 메인 테이블입니다.', time: '기본' }]
+        },
+        {
+          id: 'st-2', type: 'table', icon: '🪑', label: '테이블 2 (럭드/나눔존)',
+          x: 43, y: 26, note: '접이식 테이블 2 - 럭키드로우 및 나눔 굿즈 배치',
+          setupDone: false, cleanupDone: false, comments: []
+        },
+        {
+          id: 'st-3', type: 'poster', icon: '🖼️', label: '전면 유리 메인 포스터',
+          x: 8, y: 28, note: '무손상 마스킹테이프 부착 (행사 후 제거)',
+          setupDone: false, cleanupDone: false, comments: []
+        },
+        {
+          id: 'st-4', type: 'photozone', icon: '📸', label: '거울 벽면 포토존',
+          x: 34, y: 10, note: '거울 무손상 시트지 및 가랜드 장식',
+          setupDone: false, cleanupDone: false, comments: []
+        }
+      ];
+
+      await Promise.all([
+        sb.from('map_proposals').insert({
+          project_id: proj.id,
+          title: '확정안 (Master)',
+          is_master: true,
+          created_by: staffName,
+          items: starterItems
+        }),
+        sb.from('tasks').insert([
+          { project_id: proj.id, d_day: 'D-14', category: '발주', title: '특전(컵홀더·포토카드) 디자인 확정 및 발주', assignee: staffName, done: false },
+          { project_id: proj.id, d_day: 'D-7',  category: '일반', title: '럭키드로우 구성 및 당일 운영진 교대 시간표 확정', assignee: '운영진', done: false },
+          { project_id: proj.id, d_day: 'D-3',  category: '미디어', title: 'Spotify 플레이리스트 & 가로형(Horizontal) 영상 1개 이메일 제출', assignee: staffName, done: false },
+          { project_id: proj.id, d_day: 'D-Day', category: '현장', title: '주말 10AM(평일 11AM) 세팅 시작 → 5PM 종료 → 6PM 완전 철수', assignee: '전체', done: false }
+        ]),
+        sb.from('inventory_items').insert([
+          { project_id: proj.id, name: '컵홀더', item_type: '특전', total_qty: 100, remaining_qty: 100, status: '준비중', assignee: staffName, note: '음료 영수증 확인 후 배부' },
+          { project_id: proj.id, name: '포토카드', item_type: '특전', total_qty: 100, remaining_qty: 100, status: '준비중', assignee: '운영진', note: '기본 특전' },
+          { project_id: proj.id, name: '럭키드로우', item_type: '럭키드로우', total_qty: 50, remaining_qty: 50, status: '준비중', assignee: '운영진', note: '캡슐 뽑기' }
+        ]),
+        sb.from('opinions').insert({
+          project_id: proj.id,
+          author: staffName,
+          category: '데코',
+          content: '전면 유리창에 메인 포스터를 붙이고 거울 벽면을 포토존으로 꾸미면 동선이 깔끔할 것 같아요!',
+          votes: [state.currentStaff.email.toLowerCase()]
+        })
+      ]);
+    }
+
+    async function loadProjectChildren(projectId) {
+      if (!projectId) return;
+      const [pRes, tRes, oRes, iRes, eRes] = await Promise.all([
+        sb.from('map_proposals').select('*').eq('project_id', projectId).order('is_master', { ascending: false }).order('created_at', { ascending: true }),
+        sb.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
+        sb.from('opinions').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
+        sb.from('inventory_items').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
+        sb.from('expenses').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
+      ]);
+
+      state.proposals = pRes.data || [];
+      if (!state.activeProposalId || !state.proposals.find(p => p.id === state.activeProposalId)) {
+        state.activeProposalId = state.proposals[0]?.id || null;
+      }
+      state.tasks = tRes.data || [];
+      state.opinions = oRes.data || [];
+      state.inventory = iRes.data || [];
+      state.expenses = eRes.data || [];
+    }
+
+    function setupMainRealtime() {
+      cleanupChannels();
+      const tables = ['projects', 'map_proposals', 'tasks', 'opinions', 'inventory_items', 'expenses', 'allowed_staff'];
+      const ch = sb.channel('plave-hub-main-realtime');
+      tables.forEach(tbl => {
+        ch.on('postgres_changes', { event: '*', schema: 'public', table: tbl }, async () => {
+          if (tbl === 'allowed_staff') {
+            const { data } = await sb.from('allowed_staff').select('*').order('created_at', { ascending: true });
+            if (data) {
+              state.staffList = data;
+              const me = data.find(s => s.email.toLowerCase() === (state.currentStaff?.email || '').toLowerCase());
+              if (!me || me.status !== 'approved') {
+                await handleSession(state.session);
+                return;
+              }
+            }
+          } else if (tbl === 'projects') {
+            const { data } = await sb.from('projects').select('*').order('created_at', { ascending: true });
+            if (data) state.projects = data;
+          } else if (state.activeProjectId) {
+            await loadProjectChildren(state.activeProjectId);
+          }
+          render();
+        });
+      });
+      ch.subscribe();
+      state.realtimeChannel = ch;
+    }
+
+    // =========================================================================
+    // 6. AUTH SCREENS (LOGGED OUT / REQUEST ACCESS / WAITING APPROVAL)
+    // =========================================================================
+    function renderLoggedOutScreen() {
+      const showPreviewHint = isSandboxOrFile();
+      return `
+        <div class="min-h-screen starry-bg flex items-center justify-center p-5">
+          <div class="w-full max-w-md bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl p-7 sm:p-8 text-white shadow-2xl">
+            <div class="text-center mb-7">
+              <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-400/20 border border-violet-300/30 text-violet-200 text-xs font-bold mb-4">
+                <span>✨</span><span>PLAVE STAFF ONLY</span>
+              </div>
+              <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center text-3xl shadow-lg mb-4">
+                💜
+              </div>
+              <h1 class="text-2xl font-extrabold tracking-tight">PLAVE 생카 운영진 허브</h1>
+              <p class="text-sm text-slate-300 mt-2 leading-relaxed">
+                미리 초대된 운영진은 바로 입장되며,<br/>
+                처음 방문한 운영진은 로그인 후 <strong>새싹님</strong>께 사용 허가를 요청할 수 있어요.
+              </p>
+            </div>
+
+            <button id="btn-google-login" class="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 font-bold text-sm sm:text-base shadow-lg flex items-center justify-center gap-3 transition">
+              <svg class="w-5 h-5" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+                <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/>
+                <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"/>
+                <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+              </svg>
+              <span>Google로 1초 로그인</span>
+            </button>
+
+            <div class="mt-5 flex items-center justify-center gap-2 text-xs text-slate-300/80">
+              <span>🔒 비밀번호 없이 구글 계정으로 안전하게 인증합니다</span>
+            </div>
+
+            ${showPreviewHint ? `
+              <div class="mt-5 p-3 rounded-2xl bg-white/10 border border-white/15 text-[11px] text-slate-200 leading-relaxed text-center">
+                💡 미리보기 화면에서는 구글 로그인 창이 제한될 수 있어요. GitHub Pages(<code class="text-violet-200">https://</code>)에 올리면 1초 만에 정상 로그인됩니다!
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRequestAccessScreen() {
+      const user = state.session?.user;
+      const email = (user?.email || '').toLowerCase();
+      const defaultName = user?.user_metadata?.full_name || user?.user_metadata?.name || email.split('@')[0] || '';
+
+      return `
+        <div class="min-h-screen starry-bg flex items-center justify-center p-5">
+          <div class="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div class="text-center mb-6">
+              <div class="w-14 h-14 mx-auto rounded-2xl bg-violet-100 text-3xl flex items-center justify-center mb-3">🎟️</div>
+              <h1 class="text-xl font-extrabold text-slate-900">운영진 입장 신청 🎟️</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-1.5">
+                아직 운영진 명단에 등록되지 않은 계정입니다.<br/>
+                닉네임을 적고 새싹님께 사용 허가를 요청해 주세요.
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 mb-4 flex items-center justify-between">
+              <span class="font-semibold">로그인된 이메일</span>
+              <span class="font-bold text-slate-900 truncate ml-2">${esc(email)}</span>
+            </div>
+
+            <form id="form-request-access" class="space-y-4">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1.5">사용할 닉네임 (운영진 이름)</label>
+                <input id="req-nickname" type="text" required maxlength="20" value="${esc(defaultName)}" placeholder="예: 플리A" class="w-full border border-slate-200 rounded-xl px-3.5 py-3 text-sm font-semibold t-ring" />
+              </div>
+              <button type="submit" class="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm shadow-md active:scale-[0.98] transition">
+                새싹님께 입장 승인 요청하기
+              </button>
+            </form>
+
+            <button id="btn-gate-logout" class="w-full mt-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs transition">
+              다른 구글 계정으로 로그인 (로그아웃)
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderWaitingApprovalScreen() {
+      const email = state.currentStaff?.email || state.session?.user?.email || '';
+      const name = state.currentStaff?.name || '운영진';
+
+      return `
+        <div class="min-h-screen starry-bg flex items-center justify-center p-5">
+          <div class="w-full max-w-md bg-white rounded-3xl p-7 text-center shadow-2xl">
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-50 border border-amber-200 text-3xl flex items-center justify-center mb-4 animate-pulse">⏳</div>
+            <h1 class="text-xl font-extrabold text-slate-900 leading-snug">
+              새싹님의 사용 허가를<br/>기다리는 중입니다 ⏳
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-500 mt-2.5 leading-relaxed">
+              관리자(<strong>새싹</strong>)가 승인 버튼을 누르면<br/>
+              이 화면이 <strong>자동으로 열리며</strong> 바로 입장됩니다!
+            </p>
+
+            <div class="mt-5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1 text-left">
+              <div class="flex justify-between"><span class="text-slate-500">신청 닉네임</span><strong class="text-slate-900">${esc(name)}</strong></div>
+              <div class="flex justify-between"><span class="text-slate-500">이메일</span><strong class="text-slate-900 truncate ml-2">${esc(email)}</strong></div>
+              <div class="flex justify-between"><span class="text-slate-500">상태</span><span class="font-bold text-amber-600">승인 대기 중</span></div>
+            </div>
+
+            <div class="mt-5 space-y-2.5">
+              <button id="btn-recheck-status" class="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm shadow-sm active:scale-[0.98] transition">
+                🔄 승인 상태 다시 확인
+              </button>
+              <button id="btn-gate-logout" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs transition">
+                로그아웃
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. MAIN APP SHELL (HEADER + CONTENT + BOTTOM NAV)
+    // =========================================================================
+    function renderMainApp() {
+      applyTheme();
+      const proj = getActiveProject();
+      const isAdmin = state.currentStaff?.role === 'admin';
+      const pendingCount = state.staffList.filter(s => s.status === 'pending').length;
+
+      const navItems = [
+        { id: 'home',      label: '홈/규정',  icon: '🏠' },
+        { id: 'map',       label: '도면맵',   icon: '🗺️' },
+        { id: 'plan',      label: '일정/의견', icon: '📅' },
+        { id: 'inventory', label: '재고',     icon: '📦' },
+        { id: 'expenses',  label: '정산',     icon: '💰' }
+      ];
+      if (isAdmin) {
+        navItems.push({ id: 'admin', label: '운영진', icon: '👑', badge: pendingCount });
+      }
+
+      return `
+        <!-- Top Header -->
+        <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
+          <div class="max-w-4xl mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full t-bg shrink-0"></span>
+              <select id="sel-project" class="font-extrabold text-sm bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 max-w-[155px] sm:max-w-[230px] truncate t-ring">
+                ${state.projects.map(p => `<option value="${esc(p.id)}" ${p.id === state.activeProjectId ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}
+              </select>
+              <button id="btn-clone-proj" class="px-2.5 py-1.5 rounded-xl t-soft t-text border t-border text-[11px] font-bold whitespace-nowrap active:scale-95">
+                + 새 생카/복제
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>실시간 동기화 중
+              </span>
+              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-xs font-bold text-slate-700">
+                <span class="sm:hidden w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>${isAdmin ? '👑' : '✨'} ${esc(state.currentStaff.name)}</span>
+              </span>
+              <button id="btn-logout" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-600">
+                로그아웃
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="max-w-4xl w-full mx-auto px-3.5 py-4 pb-28 flex-1">
+          ${!proj
+            ? `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">아직 생성된 생카 프로젝트가 없습니다. 상단의 <strong>+ 새 생카/복제</strong>를 눌러 시작해 주세요!</div>`
+            : renderActiveTab(proj)}
+        </main>
+
+        <!-- Bottom Navigation Bar -->
+        <nav class="fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur border-t border-slate-200 pb-safe">
+          <div class="max-w-4xl mx-auto grid ${isAdmin ? 'grid-cols-6' : 'grid-cols-5'}">
+            ${navItems.map(item => {
+              const active = state.activeTab === item.id;
+              return `
+                <button data-tab="${item.id}" class="btn-tab relative flex flex-col items-center justify-center py-2.5 gap-0.5 transition ${active ? 't-text font-extrabold' : 'text-slate-500 font-medium'}">
+                  <span class="text-lg leading-none relative">
+                    ${item.icon}
+                    ${item.badge > 0 ? `<span class="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-xs">${item.badge}</span>` : ''}
+                  </span>
+                  <span class="text-[11px] tracking-tight">${item.label}</span>
+                  ${active ? '<span class="absolute top-0 left-1/4 right-1/4 h-0.5 t-bg rounded-full"></span>' : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </nav>
+      `;
+    }
+
+    function renderActiveTab(proj) {
+      switch (state.activeTab) {
+        case 'home':      return renderHomeTab(proj);
+        case 'map':       return renderMapTab(proj);
+        case 'plan':      return renderPlanTab(proj);
+        case 'inventory': return renderInventoryTab(proj);
+        case 'expenses':  return renderExpensesTab(proj);
+        case 'admin':     return renderAdminTab();
+        default:          return renderHomeTab(proj);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 1: 홈/규정
+    // -------------------------------------------------------------------------
+    function renderHomeTab(proj) {
+      const info = { ...DEFAULT_CAFE_INFO, ...(proj.cafe_info || {}) };
+      const cur = Number(proj.current_drinks || 0);
+      const goal = Number(proj.min_drinks_goal || 30);
+      const salesGoal = Number(proj.min_sales_goal || 250);
+      const pct = Math.min(100, Math.round((cur / goal) * 100));
+      const remain = Math.max(0, goal - cur);
+      const shortfall = remain > 0 ? Math.round((remain / goal) * salesGoal) : 0;
+
+      return `
+        <div class="space-y-4">
+          <!-- Live 30-drink / $250 Guarantee Gauge -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <span class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full t-soft t-text mb-1">🧋 최소 매출 보증 실시간 카운터</span>
+                <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">${cur}잔 / ${goal}잔 <span class="text-sm font-bold text-slate-500">($${salesGoal})</span></h2>
+              </div>
+              <span class="text-sm font-extrabold t-text">${pct}%</span>
+            </div>
+
+            <div class="w-full h-3.5 bg-slate-100 rounded-full overflow-hidden mb-3">
+              <div class="h-full t-bg rounded-full transition-all duration-300" style="width:${pct}%"></div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 mb-3">
+              <button data-drink-delta="-1" class="btn-drink py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-extrabold text-sm active:scale-95">-1</button>
+              <button data-drink-delta="1" class="btn-drink py-2.5 rounded-xl t-bg text-white font-extrabold text-base shadow-xs active:scale-95">+1</button>
+              <button data-drink-delta="5" class="btn-drink py-2.5 rounded-xl t-soft t-text border t-border font-extrabold text-sm active:scale-95">+5</button>
+            </div>
+
+            <div class="text-xs font-bold ${remain === 0 ? 'text-emerald-600' : 'text-rose-600'}">
+              ${remain === 0
+                ? '🎉 최소 매출 보증(30잔 / $250) 달성 완료!'
+                : `⚠️ 미달 시 예상 차액 약 $${shortfall} (남은 ${remain}잔)`}
+            </div>
+          </section>
+
+          <!-- Fan Notice Copy Box -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <h3 class="font-extrabold text-sm text-slate-900">📢 팬 공지 필수 문구</h3>
+              <button id="btn-copy-fan-notice" class="px-3 py-1.5 rounded-xl t-bg text-white text-xs font-bold active:scale-95">📋 복사하기</button>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100 leading-relaxed">
+              "주문 시 캐셔에게 플레이브 생카 참여라고 꼭 말씀해 주세요! 컵홀더는 음료 영수증 확인 후 배부됩니다."
+            </p>
+          </section>
+
+          <!-- Xing Fu Tang Guidelines -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+            <h3 class="font-extrabold text-sm sm:text-base text-slate-900 mb-3">📌 ${esc(proj.cafe_name)} 가이드라인</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm">
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <div class="font-bold text-slate-800 mb-0.5">🪑 제공 집기</div>
+                <p class="text-slate-600">접이식 테이블 2개 기본 제공</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <div class="font-bold text-slate-800 mb-0.5">🖼️ 데코 부착 규정</div>
+                <p class="text-slate-600">문·유리·거울만 무손상 부착 가능 (행사 후 전부 제거)</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <div class="font-bold text-slate-800 mb-0.5">⏰ 세팅 · 철수 시간</div>
+                <p class="text-slate-600">주말 ${esc(info.setupWeekend)} / 평일 ${esc(info.setupWeekday)} 세팅 · ${esc(info.eventEnd)} 종료 · <strong>${esc(info.teardownEnd)} 완전 철수</strong></p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <div class="font-bold text-slate-800 mb-0.5">🎬 D-3 미디어 제출</div>
+                <p class="text-slate-600">Spotify 플레이리스트 & <strong>가로형(Horizontal) 영상 1개</strong> 이메일 제출</p>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 sm:col-span-2">
+                <div class="font-bold text-slate-800 mb-0.5">🎁 특전 배부 규정</div>
+                <p class="text-slate-600">컵홀더는 음료 영수증 확인 후 배부 (그 외 나눔·판매는 별도 제한 없음)</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Editable Store & Manager Emergency Contacts -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-extrabold text-sm sm:text-base text-slate-900">📞 매장 & 매니저 비상 연락망</h3>
+              <button id="btn-toggle-edit-contacts" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">
+                ${state.editingContacts ? '취소' : '✏️ 수정'}
+              </button>
+            </div>
+
+            ${state.editingContacts ? `
+              <form id="form-edit-contacts" class="space-y-2.5 text-xs">
+                <div>
+                  <label class="block font-bold text-slate-500 mb-1">매장 주소</label>
+                  <input id="ci-address" type="text" value="${esc(info.address)}" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring" />
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-500 mb-1">매장 이메일</label>
+                  <input id="ci-email" type="email" value="${esc(info.email)}" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label class="block font-bold text-slate-500 mb-1">매장 대표번호</label>
+                    <input id="ci-store" type="text" value="${esc(info.storePhone)}" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring" />
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-500 mb-1">Manager Misa</label>
+                    <input id="ci-misa" type="text" value="${esc(info.managerMisa)}" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring" />
+                  </div>
+                  <div>
+                    <label class="block font-bold text-slate-500 mb-1">Manager Miho</label>
+                    <input id="ci-miho" type="text" value="${esc(info.managerMiho)}" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring" />
+                  </div>
+                </div>
+                <div class="flex justify-end pt-1">
+                  <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white font-bold text-xs">연락처 저장</button>
+                </div>
+              </form>
+            ` : `
+              <div class="space-y-2 text-xs">
+                <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-slate-500">주소</div>
+                    <div class="font-bold text-slate-800 truncate">${esc(info.address)}</div>
+                  </div>
+                  <button data-copy="${esc(info.address)}" class="btn-copy-raw px-2.5 py-1 rounded-lg t-soft t-text font-bold shrink-0">복사</button>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-slate-500">이메일</div>
+                    <div class="font-bold text-slate-800 truncate">${esc(info.email)}</div>
+                  </div>
+                  <button data-copy="${esc(info.email)}" class="btn-copy-raw px-2.5 py-1 rounded-lg t-soft t-text font-bold shrink-0">복사</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <a href="tel:${esc(info.storePhone)}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
+                    <div><div class="text-slate-500">매장 대표</div><div class="font-bold text-slate-800">${esc(info.storePhone)}</div></div>
+                    <span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>
+                  </a>
+                  <a href="tel:${esc(info.managerMisa)}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
+                    <div><div class="text-slate-500">Misa</div><div class="font-bold text-slate-800">${esc(info.managerMisa)}</div></div>
+                    <span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>
+                  </a>
+                  <a href="tel:${esc(info.managerMiho)}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
+                    <div><div class="text-slate-500">Miho</div><div class="font-bold text-slate-800">${esc(info.managerMiho)}</div></div>
+                    <span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>
+                  </a>
+                </div>
+              </div>
+            `}
+          </section>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 2: 도면맵
+    // -------------------------------------------------------------------------
+    function getActiveProposal() {
+      return state.proposals.find(p => p.id === state.activeProposalId) || state.proposals[0] || null;
+    }
+
+    function renderMapTab() {
+      const prop = getActiveProposal();
+      const items = Array.isArray(prop?.items) ? prop.items : [];
+      const setupDoneCount = items.filter(i => i.setupDone).length;
+      const cleanupDoneCount = items.filter(i => i.cleanupDone).length;
+
+      return `
+        <div class="space-y-3.5">
+          <!-- Proposal Switcher -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${state.proposals.map(p => `
+                <button data-prop-id="${esc(p.id)}" class="btn-sel-prop px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${p.id === prop?.id ? 't-bg text-white shadow-xs' : 'bg-slate-100 text-slate-700'}">
+                  ${p.is_master ? '⭐ ' : '💡 '}${esc(p.title)}
+                </button>
+              `).join('')}
+              <button id="btn-new-proposal" class="px-3 py-1.5 rounded-xl t-soft t-text border t-border text-xs font-bold whitespace-nowrap">
+                + 새 제안안 복제
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t border-slate-100">
+              <div class="flex items-center gap-3">
+                <label class="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="chk-safezone" ${state.showSafeZones ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+                  <span>무손상 구역 표시</span>
+                </label>
+                <span class="text-slate-500 font-semibold">세팅 ${setupDoneCount}/${items.length} · 철수 ${cleanupDoneCount}/${items.length}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                ${state.mapSaveStatus ? `<span class="font-bold text-emerald-600">${esc(state.mapSaveStatus)}</span>` : ''}
+                ${prop && !prop.is_master ? `
+                  <button id="btn-adopt-master" class="px-2.5 py-1 rounded-lg t-bg text-white font-bold text-[11px]">확정안으로 채택</button>
+                  <button id="btn-del-prop" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 font-bold text-[11px]">삭제</button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Floor Plan -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-xs">
+            <div id="floor-stage" class="relative w-full aspect-[800/520] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
+              <svg viewBox="0 0 800 520" class="w-full h-full pointer-events-none select-none">
+                <rect x="24" y="20" width="752" height="480" fill="#FFFFFF" stroke="#334155" stroke-width="4" rx="4" />
+                <rect x="465" y="20" width="110" height="150" fill="#F1F5F9" stroke="#64748B" stroke-width="2" />
+                <text x="520" y="100" text-anchor="middle" fill="#64748B" font-size="14" font-weight="700">WC</text>
+                <rect x="575" y="20" width="201" height="480" fill="#E2E8F0" stroke="#64748B" stroke-width="2" />
+                <text x="675" y="250" text-anchor="middle" fill="#475569" font-size="15" font-weight="700">KITCHEN / BOH</text>
+                <text x="675" y="272" text-anchor="middle" fill="#64748B" font-size="11">직원 전용</text>
+                <rect x="135" y="335" width="380" height="140" fill="#E2E8F0" stroke="#475569" stroke-width="2.5" rx="6" />
+                <text x="325" y="410" text-anchor="middle" fill="#334155" font-size="15" font-weight="700">주문 / 음료 카운터</text>
+                <line x1="24" y1="45" x2="24" y2="240" stroke="#0EA5E9" stroke-width="8" />
+                <text x="42" y="145" fill="#0284C7" font-size="11" font-weight="700" transform="rotate(-90 42 145)">전면 유리창</text>
+                <path d="M 24 265 Q 64 265 64 305 L 24 305" fill="none" stroke="#0F172A" stroke-width="2.5" stroke-dasharray="4 3" />
+                <path d="M 24 345 Q 64 345 64 305 L 24 305" fill="none" stroke="#0F172A" stroke-width="2.5" stroke-dasharray="4 3" />
+                <text x="72" y="310" fill="#0F172A" font-size="11" font-weight="700">출입문</text>
+                <line x1="140" y1="22" x2="430" y2="22" stroke="#10B981" stroke-width="8" />
+                <text x="285" y="42" text-anchor="middle" fill="#059669" font-size="11" font-weight="700">거울 벽면 (포토존 추천)</text>
+
+                ${state.showSafeZones ? `
+                  <!-- Allowed Damage-Free Zones: Door, Glass, Mirror -->
+                  <rect x="18" y="42" width="20" height="306" fill="#10B981" fill-opacity="0.30" rx="4" />
+                  <rect x="136" y="16" width="298" height="22" fill="#10B981" fill-opacity="0.30" rx="4" />
+                  <!-- Table Zone -->
+                  <rect x="75" y="75" width="370" height="190" fill="#FBBF24" fill-opacity="0.16" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="6 4" rx="8" />
+                  <text x="260" y="175" text-anchor="middle" fill="#B45309" font-size="13" font-weight="700" opacity="0.65">홀 테이블 배치 구역</text>
+                ` : ''}
+              </svg>
+
+              <!-- Stamps Layer -->
+              <div class="absolute inset-0">
+                ${items.map(item => {
+                  const cCnt = (item.comments || []).length;
+                  const borderCls = item.cleanupDone
+                    ? 'border-blue-500 bg-blue-50/95'
+                    : item.setupDone
+                      ? 'border-emerald-500 bg-emerald-50/95'
+                      : 'border-slate-300 bg-white/95';
+                  return `
+                    <div
+                      data-stamp-id="${esc(item.id)}"
+                      class="map-stamp absolute -translate-x-1/2 -translate-y-1/2 rounded-xl border ${borderCls} shadow-md px-2 py-1 flex items-center gap-1 text-[11px] font-bold text-slate-800 whitespace-nowrap cursor-grab active:cursor-grabbing"
+                      style="left:${item.x}%; top:${item.y}%;"
+                    >
+                      <span>${item.icon}</span>
+                      <span class="max-w-[95px] sm:max-w-[140px] truncate">${esc(item.label)}</span>
+                      ${cCnt > 0 ? `<span class="text-[10px] px-1 rounded-full t-soft t-text">💬${cCnt}</span>` : ''}
+                      ${item.cleanupDone ? '<span class="text-[10px]">🧹</span>' : item.setupDone ? '<span class="text-[10px]">✅</span>' : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-500 text-center mt-2">
+              👆 드래그로 위치를 옮기고, 탭하면 메모·세팅/철수 체크·핀 댓글을 열 수 있어요.
+            </p>
+          </div>
+
+          <!-- Stamp Palette -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs">
+            <div class="text-[11px] font-bold text-slate-500 mb-2">🎨 스탬프 추가 (누르면 도면 중앙에 배치됩니다)</div>
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${STAMPS.map(st => `
+                <button data-add-stamp="${st.type}" class="btn-add-stamp flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800 whitespace-nowrap active:scale-95">
+                  <span>${st.icon}</span><span>${st.label}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 3: 일정/의견
+    // -------------------------------------------------------------------------
+    function renderPlanTab() {
+      const isTasks = state.planSubTab === 'tasks';
+      return `
+        <div class="space-y-4">
+          <!-- Segmented Toggle -->
+          <div class="grid grid-cols-2 gap-1 bg-slate-200/70 p-1 rounded-2xl">
+            <button data-plan-sub="tasks" class="btn-plan-sub py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${isTasks ? 'bg-white t-text shadow-xs' : 'text-slate-600'}">
+              📅 타임라인 체크리스트
+            </button>
+            <button data-plan-sub="opinions" class="btn-plan-sub py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${!isTasks ? 'bg-white t-text shadow-xs' : 'text-slate-600'}">
+              💡 운영진 의견/투표
+            </button>
+          </div>
+
+          ${isTasks ? renderTasksSection() : renderOpinionsSection()}
+        </div>
+      `;
+    }
+
+    function renderTasksSection() {
+      const total = state.tasks.length;
+      const done = state.tasks.filter(t => t.done).length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      const filtered = state.tasks.filter(t => {
+        if (state.taskFilter === 'todo') return !t.done;
+        if (state.taskFilter === 'done') return t.done;
+        return true;
+      });
+
+      return `
+        <div class="space-y-3.5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+              <span class="text-slate-700">전체 진행률</span>
+              <span class="t-text">${done}/${total} 완료 (${pct}%)</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full t-bg rounded-full transition-all" style="width:${pct}%"></div>
+            </div>
+          </div>
+
+          <form id="form-add-task" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs grid grid-cols-2 sm:grid-cols-12 gap-2">
+            <input id="tk-dday" type="text" required placeholder="D-Day (예: D-3)" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <select id="tk-cat" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs t-ring">
+              ${TASK_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}
+            </select>
+            <input id="tk-title" type="text" required placeholder="할 일 입력" class="col-span-2 sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <input id="tk-assignee" type="text" value="${esc(state.currentStaff.name)}" placeholder="담당자" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <button type="submit" class="col-span-1 sm:col-span-2 t-bg text-white rounded-xl py-2 text-xs font-bold">+ 추가</button>
+          </form>
+
+          <div class="flex items-center gap-1.5">
+            ${[['all', '전체'], ['todo', '미완료'], ['done', '완료']].map(([k, lbl]) => `
+              <button data-tk-filter="${k}" class="btn-tk-filter px-3 py-1.5 rounded-xl text-xs font-bold ${state.taskFilter === k ? 't-bg text-white' : 'bg-white border border-slate-200 text-slate-600'}">${lbl}</button>
+            `).join('')}
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs overflow-hidden">
+            ${filtered.length === 0 ? '<div class="p-8 text-center text-xs text-slate-400">표시할 일정이 없습니다.</div>' : filtered.map(t => `
+              <div class="p-3.5 flex items-start justify-between gap-2.5">
+                <label class="flex items-start gap-2.5 flex-1 cursor-pointer">
+                  <input type="checkbox" data-task-id="${esc(t.id)}" class="chk-task w-5 h-5 mt-0.5 rounded accent-violet-600 shrink-0" ${t.done ? 'checked' : ''} />
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-[11px] font-bold px-2 py-0.5 rounded-md t-soft t-text">${esc(t.d_day)}</span>
+                      <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">${esc(t.category)}</span>
+                      <span class="text-sm font-semibold ${t.done ? 'line-through text-slate-400' : 'text-slate-900'}">${esc(t.title)}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">담당: ${esc(t.assignee || '미정')}</div>
+                  </div>
+                </label>
+                <button data-del-task="${esc(t.id)}" class="btn-del-task text-xs text-slate-400 hover:text-rose-600 px-1.5 py-1">삭제</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderOpinionsSection() {
+      const myEmail = state.currentStaff.email.toLowerCase();
+      return `
+        <div class="space-y-3.5">
+          <form id="form-add-opinion" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-800">새 의견 올리기</span>
+              <select id="op-cat" class="border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-bold t-ring">
+                ${OPINION_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}
+              </select>
+            </div>
+            <textarea id="op-content" rows="2" required placeholder="데코, 특전, 이벤트, 운영 아이디어를 자유롭게 남겨주세요!" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring"></textarea>
+            <div class="flex justify-end">
+              <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold">등록</button>
+            </div>
+          </form>
+
+          <div class="space-y-2.5">
+            ${state.opinions.length === 0 ? '<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-400">등록된 의견이 없습니다.</div>' : state.opinions.map(op => {
+              const votes = Array.isArray(op.votes) ? op.votes : [];
+              const voted = votes.includes(myEmail);
+              return `
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full t-soft t-text">${esc(op.category)}</span>
+                    <button data-del-op="${esc(op.id)}" class="btn-del-op text-xs text-slate-400 hover:text-rose-600">삭제</button>
+                  </div>
+                  <p class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">${esc(op.content)}</p>
+                  <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                    <span class="text-slate-500">작성: <strong class="text-slate-700">${esc(op.author)}</strong></span>
+                    <button data-vote-op="${esc(op.id)}" class="btn-vote-op px-3 py-1.5 rounded-xl font-bold transition ${voted ? 't-bg text-white' : 'bg-slate-100 text-slate-700'}">
+                      👍 공감 ${votes.length}
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 4: 재고
+    // -------------------------------------------------------------------------
+    function renderInventoryTab() {
+      return `
+        <div class="space-y-4">
+          <form id="form-add-inv" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs grid grid-cols-2 sm:grid-cols-12 gap-2">
+            <input id="inv-name" type="text" required placeholder="품목명 (예: 컵홀더)" class="col-span-2 sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <select id="inv-type" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs t-ring">
+              ${INV_TYPES.map(t => `<option value="${t}">${t}</option>`).join('')}
+            </select>
+            <input id="inv-qty" type="number" min="1" required placeholder="총 수량" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <input id="inv-assignee" type="text" value="${esc(state.currentStaff.name)}" placeholder="담당자" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <input id="inv-note" type="text" placeholder="메모" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <button type="submit" class="col-span-2 sm:col-span-1 t-bg text-white rounded-xl py-2 text-xs font-bold">+ 추가</button>
+          </form>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            ${state.inventory.length === 0 ? '<div class="sm:col-span-2 bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-400">등록된 재고가 없습니다.</div>' : state.inventory.map(item => {
+              const total = Math.max(1, Number(item.total_qty || 1));
+              const rem = Number(item.remaining_qty || 0);
+              const pct = Math.min(100, Math.round((rem / total) * 100));
+              const low = rem <= Math.ceil(total * 0.1);
+              return `
+                <div class="bg-white rounded-2xl border ${low ? 'border-rose-300' : 'border-slate-200'} p-4 shadow-xs space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 mb-1">
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full t-soft t-text">${esc(item.item_type)}</span>
+                        ${low ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">⚠️ 소진임박</span>' : ''}
+                      </div>
+                      <h3 class="font-extrabold text-base text-slate-900 truncate">${esc(item.name)}</h3>
+                      <p class="text-[11px] text-slate-500 truncate">담당: ${esc(item.assignee || '-')} ${item.note ? `· ${esc(item.note)}` : ''}</p>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <select data-inv-status="${esc(item.id)}" class="sel-inv-status text-[11px] font-bold border border-slate-200 rounded-lg px-2 py-1 bg-slate-50">
+                        ${INV_STATUSES.map(st => `<option value="${st}" ${item.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                      </select>
+                      <button data-del-inv="${esc(item.id)}" class="btn-del-inv text-xs text-slate-400 hover:text-rose-600 px-1">삭제</button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                      <span class="text-slate-500">남은 수량</span>
+                      <span class="${low ? 'text-rose-600' : 't-text'}">${rem} / ${total} (${pct}%)</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                      <div class="h-full ${low ? 'bg-rose-500' : 't-bg'} rounded-full transition-all" style="width:${pct}%"></div>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-3 gap-2">
+                    <button data-inv-id="${esc(item.id)}" data-delta="-5" class="btn-inv-cnt py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-sm active:scale-95">-5</button>
+                    <button data-inv-id="${esc(item.id)}" data-delta="-1" class="btn-inv-cnt py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-extrabold text-base active:scale-95">-1</button>
+                    <button data-inv-id="${esc(item.id)}" data-delta="1" class="btn-inv-cnt py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-base active:scale-95">+1</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 5: 정산
+    // -------------------------------------------------------------------------
+    function renderExpensesTab() {
+      const totalExp = state.expenses.filter(e => e.entry_type === 'expense').reduce((s, e) => s + Number(e.amount || 0), 0);
+      const totalInc = state.expenses.filter(e => e.entry_type === 'income').reduce((s, e) => s + Number(e.amount || 0), 0);
+      const netCost = totalExp - totalInc;
+      const n = Math.max(1, Number(state.splitCount || 1));
+      const perPerson = netCost / n;
+
+      // Transfer calculation among approved staff + payers
+      const approvedNames = state.staffList.filter(s => s.status === 'approved').map(s => s.name);
+      const pSet = new Set(approvedNames);
+      state.expenses.filter(e => e.entry_type === 'expense').forEach(e => pSet.add(e.paid_by));
+      const names = Array.from(pSet);
+      const paidMap = {};
+      names.forEach(nm => paidMap[nm] = 0);
+      state.expenses.filter(e => e.entry_type === 'expense').forEach(e => {
+        paidMap[e.paid_by] = (paidMap[e.paid_by] || 0) + Number(e.amount || 0);
+      });
+
+      const shareEach = names.length > 0 ? netCost / names.length : 0;
+      const creditors = [], debtors = [];
+      names.forEach(nm => {
+        const diff = (paidMap[nm] || 0) - shareEach;
+        if (diff > 0.01) creditors.push({ name: nm, amt: diff });
+        else if (diff < -0.01) debtors.push({ name: nm, amt: -diff });
+      });
+
+      const transfers = [];
+      let ci = 0, di = 0;
+      while (ci < creditors.length && di < debtors.length) {
+        const pay = Math.min(creditors[ci].amt, debtors[di].amt);
+        if (pay > 0.01) transfers.push({ from: debtors[di].name, to: creditors[ci].name, amt: pay });
+        creditors[ci].amt -= pay;
+        debtors[di].amt -= pay;
+        if (creditors[ci].amt <= 0.01) ci++;
+        if (debtors[di].amt <= 0.01) di++;
+      }
+
+      return `
+        <div class="space-y-4">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+              <div class="text-[11px] text-slate-500">총 지출</div>
+              <div class="text-lg font-extrabold text-rose-600 mt-0.5">$${totalExp.toFixed(2)}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+              <div class="text-[11px] text-slate-500">총 수익</div>
+              <div class="text-lg font-extrabold text-emerald-600 mt-0.5">$${totalInc.toFixed(2)}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+              <div class="text-[11px] text-slate-500">순비용</div>
+              <div class="text-lg font-extrabold text-slate-900 mt-0.5">$${netCost.toFixed(2)}</div>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] text-slate-500">1/N 인당</span>
+                <input id="inp-split-n" type="number" min="1" max="30" value="${n}" class="w-11 text-center text-[11px] font-bold border border-slate-200 rounded-md py-0.5" />
+              </div>
+              <div class="text-lg font-extrabold t-text mt-0.5">$${Math.max(0, perPerson).toFixed(2)}</div>
+            </div>
+          </div>
+
+          <form id="form-add-exp" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs grid grid-cols-2 sm:grid-cols-12 gap-2">
+            <select id="ex-type" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs font-bold t-ring">
+              <option value="expense">💸 지출</option>
+              <option value="income">💵 수익</option>
+            </select>
+            <input id="ex-title" type="text" required placeholder="항목명" class="col-span-1 sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <input id="ex-amt" type="number" step="0.01" min="0.01" required placeholder="금액 ($)" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <input id="ex-payer" type="text" required value="${esc(state.currentStaff.name)}" placeholder="결제자" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <button type="submit" class="col-span-2 sm:col-span-2 t-bg text-white rounded-xl py-2 text-xs font-bold">+ 기록</button>
+          </form>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+            <h3 class="font-extrabold text-sm text-slate-900">🧮 자동 정산 송금표 (${names.length}명 기준)</h3>
+            ${transfers.length === 0
+              ? '<p class="text-xs text-emerald-600 font-semibold">정산할 송금 내역이 없습니다.</p>'
+              : transfers.map(tr => `
+                <div class="p-2.5 rounded-xl t-soft border t-border text-xs sm:text-sm font-bold t-text">
+                  ${esc(tr.from)} → ${esc(tr.to)}에게 $${tr.amt.toFixed(2)} 송금
+                </div>
+              `).join('')}
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+            <h3 class="font-extrabold text-sm text-slate-900 mb-2.5">🧾 전체 내역</h3>
+            <div class="divide-y divide-slate-100 text-xs sm:text-sm">
+              ${state.expenses.length === 0 ? '<p class="py-6 text-center text-xs text-slate-400">기록된 내역이 없습니다.</p>' : state.expenses.map(e => `
+                <div class="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div class="font-bold text-slate-800">${esc(e.title)}</div>
+                    <div class="text-[11px] text-slate-500">${esc(e.paid_by)}</div>
+                  </div>
+                  <div class="flex items-center gap-2.5">
+                    <span class="font-extrabold ${e.entry_type === 'expense' ? 'text-rose-600' : 'text-emerald-600'}">
+                      ${e.entry_type === 'expense' ? '-' : '+'}$${Number(e.amount).toFixed(2)}
+                    </span>
+                    <button data-del-exp="${esc(e.id)}" class="btn-del-exp text-xs text-slate-400 hover:text-rose-600">삭제</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // -------------------------------------------------------------------------
+    // TAB 6: 운영진 (Admin Only)
+    // -------------------------------------------------------------------------
+    function renderAdminTab() {
+      const myEmail = state.currentStaff.email.toLowerCase();
+      const pendingList = state.staffList.filter(s => s.status === 'pending');
+      const approvedList = state.staffList.filter(s => s.status === 'approved');
+
+      return `
+        <div class="space-y-4">
+          <!-- Section 1: Pending Requests -->
+          <section class="bg-white rounded-2xl border ${pendingList.length > 0 ? 'border-rose-300' : 'border-slate-200'} p-4 sm:p-5 shadow-xs">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-extrabold text-sm sm:text-base text-slate-900">🔔 승인 대기 중인 요청</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${pendingList.length > 0 ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-500'}">${pendingList.length}건</span>
+            </div>
+            ${pendingList.length === 0 ? '<p class="text-xs text-slate-400 py-2">현재 대기 중인 입장 요청이 없습니다.</p>' : `
+              <div class="space-y-2.5">
+                ${pendingList.map(p => `
+                  <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="font-extrabold text-sm text-slate-900">${esc(p.name)}</div>
+                      <div class="text-xs text-slate-600 truncate">${esc(p.email)}</div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button data-approve-email="${esc(p.email)}" class="btn-approve-staff px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">승인 ✅</button>
+                      <button data-reject-email="${esc(p.email)}" class="btn-reject-staff px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">거절 ❌</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </section>
+
+          <!-- Section 2: Pre-invite Staff -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-extrabold text-sm sm:text-base text-slate-900">💌 운영진 미리 초대하기</h3>
+              <button id="btn-copy-invite" class="px-3 py-1.5 rounded-xl t-soft t-text border t-border text-xs font-bold active:scale-95">
+                초대 메시지 & 링크 복사 📋
+              </button>
+            </div>
+            <form id="form-invite-staff" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input id="inv-st-email" type="email" required placeholder="구글 이메일 (example@gmail.com)" class="sm:col-span-5 border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm t-ring" />
+              <input id="inv-st-name" type="text" required placeholder="닉네임" class="sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm t-ring" />
+              <select id="inv-st-role" class="sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs sm:text-sm t-ring">
+                <option value="staff">운영진</option>
+                <option value="admin">관리자</option>
+              </select>
+              <button type="submit" class="sm:col-span-2 t-bg text-white rounded-xl py-2 text-xs sm:text-sm font-bold">+ 사전 초대</button>
+            </form>
+          </section>
+
+          <!-- Section 3: Approved Staff List -->
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+            <h3 class="font-extrabold text-sm sm:text-base text-slate-900 mb-3">✅ 승인된 운영진 목록 (${approvedList.length}명)</h3>
+            <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+              ${approvedList.map(st => {
+                const isSelf = st.email.toLowerCase() === myEmail;
+                return `
+                  <div class="p-3 flex items-center justify-between gap-2 bg-white">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-bold text-sm text-slate-900">${esc(st.name)}</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${st.role === 'admin' ? 't-soft t-text' : 'bg-slate-100 text-slate-600'}">
+                          ${st.role === 'admin' ? '관리자' : '운영진'}
+                        </span>
+                      </div>
+                      <div class="text-xs text-slate-500 truncate">${esc(st.email)}</div>
+                    </div>
+                    ${isSelf
+                      ? '<span class="text-xs text-slate-400 font-semibold">본인</span>'
+                      : `<button data-remove-staff="${esc(st.email)}" class="btn-remove-staff px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold">삭제</button>`}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 8. STAMP DETAIL DRAWER
+    // =========================================================================
+    function openStampModal(stampId) {
+      const prop = getActiveProposal();
+      if (!prop) return;
+      const items = Array.isArray(prop.items) ? prop.items : [];
+      const item = items.find(i => i.id === stampId);
+      if (!item) return;
+      const comments = Array.isArray(item.comments) ? item.comments : [];
+
+      openModal(`
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+          <div class="flex items-center gap-2 font-extrabold text-base text-slate-900">
+            <span class="text-xl">${item.icon}</span>
+            <span>스탬프 상세</span>
+          </div>
+          <button id="btn-close-modal" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">✕</button>
+        </div>
+
+        <form id="form-stamp-edit" class="space-y-3 text-xs sm:text-sm">
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">이름</label>
+            <input id="sm-label" type="text" required value="${esc(item.label)}" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-500 mb-1">메모 (사이즈 / 부착 자재 등)</label>
+            <textarea id="sm-note" rows="2" class="w-full border border-slate-200 rounded-xl px-3 py-2 t-ring">${esc(item.note || '')}</textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <label class="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 font-bold text-emerald-800 text-xs cursor-pointer">
+              <input id="sm-setup" type="checkbox" ${item.setupDone ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
+              <span>현장 세팅 완료</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-xl bg-blue-50 border border-blue-200 font-bold text-blue-800 text-xs cursor-pointer">
+              <input id="sm-cleanup" type="checkbox" ${item.cleanupDone ? 'checked' : ''} class="w-4 h-4 accent-blue-600" />
+              <span>철수 완료</span>
+            </label>
+          </div>
+          <div class="flex items-center justify-between pt-2">
+            <button type="button" id="btn-sm-delete" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 font-bold text-xs">스탬프 삭제</button>
+            <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white font-bold text-xs sm:text-sm">저장하기</button>
+          </div>
+        </form>
+
+        <div class="mt-4 pt-4 border-t border-slate-100">
+          <div class="text-xs font-bold text-slate-700 mb-2">💬 핀 댓글 (${comments.length})</div>
+          <div class="space-y-1.5 max-h-36 overflow-y-auto mb-2.5">
+            ${comments.length === 0 ? '<p class="text-xs text-slate-400">아직 댓글이 없습니다.</p>' : comments.map(c => `
+              <div class="p-2.5 rounded-xl bg-slate-50 text-xs">
+                <div class="flex justify-between mb-0.5">
+                  <strong class="t-text">${esc(c.author)}</strong>
+                  <span class="text-[10px] text-slate-400">${esc(c.time || '')}</span>
+                </div>
+                <div class="text-slate-700">${esc(c.text)}</div>
+              </div>
+            `).join('')}
+          </div>
+          <form id="form-sm-comment" class="flex gap-1.5">
+            <input id="sm-comment-inp" type="text" required placeholder="이 위치에 의견 남기기..." class="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            <button type="submit" class="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">등록</button>
+          </form>
+        </div>
+      `);
+
+      document.getElementById('btn-close-modal').onclick = closeModal;
+
+      document.getElementById('btn-sm-delete').onclick = async () => {
+        const next = items.filter(i => i.id !== stampId);
+        await saveMapProposalItems(prop, next);
+        closeModal();
+      };
+
+      document.getElementById('form-stamp-edit').onsubmit = async (e) => {
+        e.preventDefault();
+        item.label = document.getElementById('sm-label').value.trim();
+        item.note = document.getElementById('sm-note').value.trim();
+        item.setupDone = document.getElementById('sm-setup').checked;
+        item.cleanupDone = document.getElementById('sm-cleanup').checked;
+        await saveMapProposalItems(prop, items);
+        closeModal();
+      };
+
+      document.getElementById('form-sm-comment').onsubmit = async (e) => {
+        e.preventDefault();
+        const text = document.getElementById('sm-comment-inp').value.trim();
+        if (!text) return;
+        item.comments = Array.isArray(item.comments) ? item.comments : [];
+        const now = new Date();
+        const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        item.comments.push({ author: state.currentStaff.name, text, time });
+        await saveMapProposalItems(prop, items);
+        openStampModal(stampId);
+      };
+    }
+
+    async function saveMapProposalItems(prop, items) {
+      prop.items = items;
+      state.mapSaveStatus = '저장 중...';
+      render();
+      const { error } = await sb.from('map_proposals').update({ items, updated_at: new Date().toISOString() }).eq('id', prop.id);
+      if (error) {
+        showToast('도면 저장 실패: ' + error.message);
+        state.mapSaveStatus = '';
+      } else {
+        state.mapSaveStatus = '저장됨 ✓';
+        setTimeout(() => { state.mapSaveStatus = ''; render(); }, 1500);
+      }
+      render();
+    }
+
+    // =========================================================================
+    // 9. MASTER RENDER & EVENT BINDING
+    // =========================================================================
+    function render() {
+      const root = document.getElementById('root');
+      if (state.authLoading) {
+        root.innerHTML = `
+          <div class="min-h-screen flex flex-col items-center justify-center gap-3 text-slate-500">
+            <div class="w-10 h-10 rounded-full border-4 border-violet-200 border-t-violet-600 animate-spin"></div>
+            <p class="text-sm font-semibold">운영진 권한을 확인하는 중...</p>
+          </div>
+        `;
+        return;
+      }
+
+      if (state.accessState === 'logged_out') {
+        root.innerHTML = renderLoggedOutScreen();
+        document.getElementById('btn-google-login')?.addEventListener('click', async () => {
+          const { error } = await sb.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo: window.location.origin + window.location.pathname }
+          });
+          if (error) showToast('구글 로그인 오류: ' + error.message);
+        });
+        return;
+      }
+
+      if (state.accessState === 'unregistered') {
+        root.innerHTML = renderRequestAccessScreen();
+        document.getElementById('form-request-access')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const email = (state.session?.user?.email || '').toLowerCase();
+          const nickname = document.getElementById('req-nickname').value.trim();
+          if (!nickname) return;
+          const { error } = await sb.from('allowed_staff').insert({
+            email,
+            name: nickname,
+            role: 'staff',
+            status: 'pending'
+          });
+          if (error) {
+            showToast('입장 요청 실패: ' + error.message);
+          } else {
+            showToast('새싹님께 입장 승인 요청을 보냈습니다!');
+            await handleSession(state.session);
+          }
+        });
+        document.getElementById('btn-gate-logout')?.addEventListener('click', () => sb.auth.signOut());
+        return;
+      }
+
+      if (state.accessState === 'pending') {
+        root.innerHTML = renderWaitingApprovalScreen();
+        document.getElementById('btn-recheck-status')?.addEventListener('click', () => handleSession(state.session));
+        document.getElementById('btn-gate-logout')?.addEventListener('click', () => sb.auth.signOut());
+        return;
+      }
+
+      root.innerHTML = renderMainApp();
+      bindMainEvents();
+    }
+
+    function bindMainEvents() {
+      const proj = getActiveProject();
+
+      // Bottom Nav Tabs
+      document.querySelectorAll('.btn-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeTab = btn.dataset.tab;
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      // Header Controls
+      document.getElementById('sel-project')?.addEventListener('change', async (e) => {
+        state.activeProjectId = e.target.value;
+        state.activeProposalId = null;
+        await loadProjectChildren(state.activeProjectId);
+        render();
+      });
+
+      document.getElementById('btn-logout')?.addEventListener('click', () => sb.auth.signOut());
+
+      document.getElementById('btn-clone-proj')?.addEventListener('click', () => {
+        openModal(`
+          <h3 class="text-lg font-extrabold text-slate-900 mb-1.5">✨ 새 멤버 생카 만들기 / 복제</h3>
+          <p class="text-xs text-slate-500 mb-4">현재 카페 규정, 확정안 도면, 타임라인을 그대로 복제해 새 생카를 시작합니다.</p>
+          <form id="form-clone" class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">멤버 선택</label>
+              <select id="cl-member" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm">
+                ${MEMBERS.map(m => `<option value="${m.name}">${m.emoji} ${m.name}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">프로젝트 이름</label>
+              <input id="cl-title" type="text" required placeholder="예: 2027 예준 생카 💙" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">행사 날짜 (선택)</label>
+              <input id="cl-date" type="date" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring" />
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" id="cl-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">취소</button>
+              <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold">생성하기</button>
+            </div>
+          </form>
+        `);
+        document.getElementById('cl-cancel').onclick = closeModal;
+        document.getElementById('form-clone').onsubmit = async (e) => {
+          e.preventDefault();
+          const memberName = document.getElementById('cl-member').value;
+          const meta = getMemberMeta(memberName);
+          const title = document.getElementById('cl-title').value.trim();
+          const eventDate = document.getElementById('cl-date').value;
+
+          const { data: newProj, error } = await sb.from('projects').insert({
+            member_name: memberName,
+            title,
+            theme_color: meta.color,
+            event_date: eventDate,
+            cafe_name: proj?.cafe_name || 'Xing Fu Tang (Koreatown NY)',
+            min_drinks_goal: proj?.min_drinks_goal || 30,
+            min_sales_goal: proj?.min_sales_goal || 250,
+            current_drinks: 0,
+            cafe_info: proj?.cafe_info || DEFAULT_CAFE_INFO
+          }).select().single();
+
+          if (error || !newProj) { showToast('생성 실패: ' + (error?.message || '')); return; }
+
+          const masterMap = state.proposals.find(p => p.is_master) || state.proposals[0];
+          const clonedTasks = state.tasks.map(t => ({
+            project_id: newProj.id, d_day: t.d_day, title: t.title,
+            assignee: t.assignee, category: t.category, done: false
+          }));
+
+          await Promise.all([
+            sb.from('map_proposals').insert({
+              project_id: newProj.id, title: '확정안 (Master)', is_master: true,
+              created_by: state.currentStaff.name, items: masterMap?.items || []
+            }),
+            clonedTasks.length ? sb.from('tasks').insert(clonedTasks) : Promise.resolve()
+          ]);
+
+          state.activeProjectId = newProj.id;
+          state.activeProposalId = null;
+          closeModal();
+          await loadAllProjectsAndData();
+          render();
+          showToast(`'${title}' 프로젝트가 생성되었습니다!`);
+        };
+      });
+
+      if (!proj && state.activeTab !== 'admin') return;
+
+      // --- TAB 1: HOME ---
+      if (state.activeTab === 'home') {
+        document.querySelectorAll('.btn-drink').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const next = Math.max(0, Number(proj.current_drinks || 0) + Number(btn.dataset.drinkDelta));
+            proj.current_drinks = next;
+            render();
+            const { error } = await sb.from('projects').update({ current_drinks: next }).eq('id', proj.id);
+            if (error) showToast('업데이트 실패: ' + error.message);
+          });
+        });
+
+        document.getElementById('btn-copy-fan-notice')?.addEventListener('click', () => {
+          const info = { ...DEFAULT_CAFE_INFO, ...(proj.cafe_info || {}) };
+          const text = `[${proj.title} 방문 안내]\n장소: ${proj.cafe_name} (${info.address})\n\n★ 필독 ★\n주문 시 캐셔에게 플레이브 생카 참여라고 꼭 말씀해 주세요! 컵홀더는 음료 영수증 확인 후 배부됩니다.`;
+          copyText(text, '팬 공지 문구가 복사되었습니다!');
+        });
+
+        document.querySelectorAll('.btn-copy-raw').forEach(btn => {
+          btn.addEventListener('click', () => copyText(btn.dataset.copy));
+        });
+
+        document.getElementById('btn-toggle-edit-contacts')?.addEventListener('click', () => {
+          state.editingContacts = !state.editingContacts;
+          render();
+        });
+
+        document.getElementById('form-edit-contacts')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const nextInfo = {
+            ...DEFAULT_CAFE_INFO,
+            ...(proj.cafe_info || {}),
+            address: document.getElementById('ci-address').value.trim(),
+            email: document.getElementById('ci-email').value.trim(),
+            storePhone: document.getElementById('ci-store').value.trim(),
+            managerMisa: document.getElementById('ci-misa').value.trim(),
+            managerMiho: document.getElementById('ci-miho').value.trim()
+          };
+          const { error } = await sb.from('projects').update({ cafe_info: nextInfo }).eq('id', proj.id);
+          if (error) { showToast('저장 실패: ' + error.message); return; }
+          proj.cafe_info = nextInfo;
+          state.editingContacts = false;
+          render();
+          showToast('비상 연락망이 저장되었습니다!');
+        });
+      }
+
+      // --- TAB 2: MAP ---
+      if (state.activeTab === 'map') {
+        const prop = getActiveProposal();
+
+        document.querySelectorAll('.btn-sel-prop').forEach(btn => {
+          btn.addEventListener('click', () => { state.activeProposalId = btn.dataset.propId; render(); });
+        });
+
+        document.getElementById('chk-safezone')?.addEventListener('change', (e) => {
+          state.showSafeZones = e.target.checked; render();
+        });
+
+        document.getElementById('btn-new-proposal')?.addEventListener('click', () => {
+          openModal(`
+            <h3 class="text-base font-extrabold text-slate-900 mb-2">💡 새 제안안 복제/추가</h3>
+            <form id="form-new-prop" class="space-y-3">
+              <input id="np-title" type="text" required placeholder="예: A안_거울 포토존 강조" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm t-ring" />
+              <div class="flex justify-end gap-2">
+                <button type="button" id="np-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">취소</button>
+                <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold">만들기</button>
+              </div>
+            </form>
+          `);
+          document.getElementById('np-cancel').onclick = closeModal;
+          document.getElementById('form-new-prop').onsubmit = async (e) => {
+            e.preventDefault();
+            const title = document.getElementById('np-title').value.trim();
+            const { data, error } = await sb.from('map_proposals').insert({
+              project_id: proj.id,
+              title,
+              is_master: false,
+              created_by: state.currentStaff.name,
+              items: JSON.parse(JSON.stringify(prop?.items || []))
+            }).select().single();
+            if (error) { showToast('생성 실패: ' + error.message); return; }
+            state.activeProposalId = data.id;
+            closeModal();
+            await loadProjectChildren(proj.id);
+            render();
+            showToast('새 제안안이 추가되었습니다!');
+          };
+        });
+
+        document.getElementById('btn-adopt-master')?.addEventListener('click', async () => {
+          if (!prop) return;
+          const master = state.proposals.find(p => p.is_master);
+          if (!master) return;
+          await saveMapProposalItems(master, JSON.parse(JSON.stringify(prop.items || [])));
+          state.activeProposalId = master.id;
+          render();
+          showToast('확정안(Master)으로 채택되었습니다!');
+        });
+
+        document.getElementById('btn-del-prop')?.addEventListener('click', async () => {
+          if (!prop || prop.is_master) return;
+          await sb.from('map_proposals').delete().eq('id', prop.id);
+          state.activeProposalId = null;
+          await loadProjectChildren(proj.id);
+          render();
+          showToast('제안안이 삭제되었습니다.');
+        });
+
+        document.querySelectorAll('.btn-add-stamp').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            if (!prop) return;
+            const st = STAMPS.find(s => s.type === btn.dataset.addStamp);
+            if (!st) return;
+            const items = Array.isArray(prop.items) ? [...prop.items] : [];
+            items.push({
+              id: 'st-' + Date.now(),
+              type: st.type, icon: st.icon, label: st.label,
+              x: 28 + Math.round(Math.random() * 14),
+              y: 26 + Math.round(Math.random() * 14),
+              note: '', setupDone: false, cleanupDone: false, comments: []
+            });
+            await saveMapProposalItems(prop, items);
+          });
+        });
+
+        const stage = document.getElementById('floor-stage');
+        document.querySelectorAll('.map-stamp').forEach(el => {
+          el.addEventListener('pointerdown', (e) => {
+            const id = el.dataset.stampId;
+            el.setPointerCapture(e.pointerId);
+            const rect = stage.getBoundingClientRect();
+            const items = Array.isArray(prop?.items) ? prop.items : [];
+            const item = items.find(i => i.id === id);
+            if (!item) return;
+
+            const sx = e.clientX, sy = e.clientY;
+            let dragged = false;
+            el.classList.add('dragging');
+
+            const onMove = (ev) => {
+              if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 5) dragged = true;
+              if (!dragged) return;
+              item.x = Math.round(Math.max(4, Math.min(96, ((ev.clientX - rect.left) / rect.width) * 100)) * 10) / 10;
+              item.y = Math.round(Math.max(5, Math.min(95, ((ev.clientY - rect.top) / rect.height) * 100)) * 10) / 10;
+              el.style.left = item.x + '%';
+              el.style.top = item.y + '%';
+            };
+            const onUp = async () => {
+              el.classList.remove('dragging');
+              el.removeEventListener('pointermove', onMove);
+              el.removeEventListener('pointerup', onUp);
+              if (dragged) await saveMapProposalItems(prop, items);
+              else openStampModal(id);
+            };
+            el.addEventListener('pointermove', onMove);
+            el.addEventListener('pointerup', onUp);
+          });
+        });
+      }
+
+      // --- TAB 3: PLAN (TASKS & OPINIONS) ---
+      if (state.activeTab === 'plan') {
+        document.querySelectorAll('.btn-plan-sub').forEach(btn => {
+          btn.addEventListener('click', () => { state.planSubTab = btn.dataset.planSub; render(); });
+        });
+
+        if (state.planSubTab === 'tasks') {
+          document.querySelectorAll('.btn-tk-filter').forEach(btn => {
+            btn.addEventListener('click', () => { state.taskFilter = btn.dataset.tkFilter; render(); });
+          });
+
+          document.getElementById('form-add-task')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const { error } = await sb.from('tasks').insert({
+              project_id: proj.id,
+              d_day: document.getElementById('tk-dday').value.trim(),
+              category: document.getElementById('tk-cat').value,
+              title: document.getElementById('tk-title').value.trim(),
+              assignee: document.getElementById('tk-assignee').value.trim(),
+              done: false
+            });
+            if (error) showToast('추가 실패: ' + error.message);
+            else { await loadProjectChildren(proj.id); render(); }
+          });
+
+          document.querySelectorAll('.chk-task').forEach(chk => {
+            chk.addEventListener('change', async () => {
+              await sb.from('tasks').update({ done: chk.checked }).eq('id', chk.dataset.taskId);
+            });
+          });
+
+          document.querySelectorAll('.btn-del-task').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              await sb.from('tasks').delete().eq('id', btn.dataset.delTask);
+              await loadProjectChildren(proj.id); render();
+            });
+          });
+        } else {
+          document.getElementById('form-add-opinion')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const content = document.getElementById('op-content').value.trim();
+            if (!content) return;
+            const { error } = await sb.from('opinions').insert({
+              project_id: proj.id,
+              author: state.currentStaff.name,
+              category: document.getElementById('op-cat').value,
+              content,
+              votes: [state.currentStaff.email.toLowerCase()]
+            });
+            if (error) showToast('등록 실패: ' + error.message);
+            else { await loadProjectChildren(proj.id); render(); }
+          });
+
+          document.querySelectorAll('.btn-vote-op').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const op = state.opinions.find(o => o.id === btn.dataset.voteOp);
+              if (!op) return;
+              const me = state.currentStaff.email.toLowerCase();
+              const votes = Array.isArray(op.votes) ? [...op.votes] : [];
+              const idx = votes.indexOf(me);
+              if (idx > -1) votes.splice(idx, 1); else votes.push(me);
+              op.votes = votes;
+              render();
+              await sb.from('opinions').update({ votes }).eq('id', op.id);
+            });
+          });
+
+          document.querySelectorAll('.btn-del-op').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              await sb.from('opinions').delete().eq('id', btn.dataset.delOp);
+              await loadProjectChildren(proj.id); render();
+            });
+          });
+        }
+      }
+
+      // --- TAB 4: INVENTORY ---
+      if (state.activeTab === 'inventory') {
+        document.getElementById('form-add-inv')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const qty = Math.max(1, Number(document.getElementById('inv-qty').value));
+          const { error } = await sb.from('inventory_items').insert({
+            project_id: proj.id,
+            name: document.getElementById('inv-name').value.trim(),
+            item_type: document.getElementById('inv-type').value,
+            total_qty: qty,
+            remaining_qty: qty,
+            status: '준비중',
+            assignee: document.getElementById('inv-assignee').value.trim(),
+            note: document.getElementById('inv-note').value.trim()
+          });
+          if (error) showToast('추가 실패: ' + error.message);
+          else { await loadProjectChildren(proj.id); render(); }
+        });
+
+        document.querySelectorAll('.btn-inv-cnt').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const item = state.inventory.find(i => i.id === btn.dataset.invId);
+            if (!item) return;
+            const next = Math.max(0, Number(item.remaining_qty || 0) + Number(btn.dataset.delta));
+            item.remaining_qty = next;
+            render();
+            await sb.from('inventory_items').update({ remaining_qty: next }).eq('id', item.id);
+          });
+        });
+
+        document.querySelectorAll('.sel-inv-status').forEach(sel => {
+          sel.addEventListener('change', async () => {
+            await sb.from('inventory_items').update({ status: sel.value }).eq('id', sel.dataset.invStatus);
+            showToast('상태가 변경되었습니다.');
+          });
+        });
+
+        document.querySelectorAll('.btn-del-inv').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            await sb.from('inventory_items').delete().eq('id', btn.dataset.delInv);
+            await loadProjectChildren(proj.id); render();
+          });
+        });
+      }
+
+      // --- TAB 5: EXPENSES ---
+      if (state.activeTab === 'expenses') {
+        document.getElementById('inp-split-n')?.addEventListener('change', (e) => {
+          state.splitCount = Math.max(1, Number(e.target.value) || 1);
+          render();
+        });
+
+        document.getElementById('form-add-exp')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const { error } = await sb.from('expenses').insert({
+            project_id: proj.id,
+            entry_type: document.getElementById('ex-type').value,
+            title: document.getElementById('ex-title').value.trim(),
+            amount: Number(document.getElementById('ex-amt').value),
+            paid_by: document.getElementById('ex-payer').value.trim()
+          });
+          if (error) showToast('기록 실패: ' + error.message);
+          else { await loadProjectChildren(proj.id); render(); }
+        });
+
+        document.querySelectorAll('.btn-del-exp').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            await sb.from('expenses').delete().eq('id', btn.dataset.delExp);
+            await loadProjectChildren(proj.id); render();
+          });
+        });
+      }
+
+      // --- TAB 6: ADMIN ---
+      if (state.activeTab === 'admin') {
+        document.querySelectorAll('.btn-approve-staff').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const email = btn.dataset.approveEmail;
+            const { error } = await sb.from('allowed_staff').update({ status: 'approved' }).eq('email', email);
+            if (error) { showToast('승인 실패: ' + error.message); return; }
+            const { data } = await sb.from('allowed_staff').select('*').order('created_at', { ascending: true });
+            state.staffList = data || [];
+            render();
+            showToast('입장을 승인했습니다! 🎉');
+          });
+        });
+
+        document.querySelectorAll('.btn-reject-staff').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const email = btn.dataset.rejectEmail;
+            const { error } = await sb.from('allowed_staff').delete().eq('email', email);
+            if (error) { showToast('거절 실패: ' + error.message); return; }
+            state.staffList = state.staffList.filter(s => s.email !== email);
+            render();
+            showToast('요청을 거절했습니다.');
+          });
+        });
+
+        document.getElementById('form-invite-staff')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const email = document.getElementById('inv-st-email').value.trim().toLowerCase();
+          const name = document.getElementById('inv-st-name').value.trim();
+          const role = document.getElementById('inv-st-role').value;
+          const { error } = await sb.from('allowed_staff').upsert({ email, name, role, status: 'approved' });
+          if (error) { showToast('초대 등록 실패: ' + error.message); return; }
+          const { data } = await sb.from('allowed_staff').select('*').order('created_at', { ascending: true });
+          state.staffList = data || [];
+          render();
+          showToast(`'${name}' 운영진을 사전 초대했습니다!`);
+        });
+
+        document.getElementById('btn-copy-invite')?.addEventListener('click', () => {
+          const url = window.location.origin + window.location.pathname;
+          const msg = `[PLAVE 생카 운영진 허브 초대 💜]\n아래 링크로 접속해서 'Google로 1초 로그인'을 눌러주세요!\n${url}`;
+          copyText(msg, '초대 메시지와 링크가 복사되었습니다!');
+        });
+
+        document.querySelectorAll('.btn-remove-staff').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const email = btn.dataset.removeStaff;
+            const { error } = await sb.from('allowed_staff').delete().eq('email', email);
+            if (error) { showToast('삭제 실패'); return; }
+            state.staffList = state.staffList.filter(s => s.email !== email);
+            render();
+            showToast('운영진 목록에서 삭제되었습니다.');
+          });
+        });
+      }
+    }
+
+    // =========================================================================
+    // 10. INITIAL BOOTSTRAP
+    // =========================================================================
+    (async function init() {
+      const { data: { session } } = await sb.auth.getSession();
+      await handleSession(session);
+
+      sb.auth.onAuthStateChange(async (event, newSession) => {
+        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
+          await handleSession(newSession);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
