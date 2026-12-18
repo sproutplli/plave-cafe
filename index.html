@@ -1747,11 +1747,9 @@
           b.addEventListener('click', () => openStampModal(b.dataset.openStamp));
         });
 
-        document.querySelectorAll('.btn-open-stamp').forEach(b => {
-          b.addEventListener('click', () => openStampModal(b.dataset.openStamp));
-        });
 
         const stage = document.getElementById('floor-stage');
+        
         document.querySelectorAll('.map-stamp').forEach(el => {
           el.addEventListener('pointerdown', (e) => {
             const id = el.dataset.stampId;
