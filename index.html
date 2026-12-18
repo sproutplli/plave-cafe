@@ -2239,6 +2239,29 @@
     // =========================================================================
     // 10. INITIAL BOOTSTRAP
     // =========================================================================
+    const DELETE_GUARDS = {
+      '.btn-del-task': '이 일정을 삭제할까요?',
+      '.btn-del-op': '이 아이디어를 삭제할까요? 댓글도 함께 사라져요.',
+      '.btn-del-inv': '이 재고 항목을 삭제할까요?',
+      '.btn-del-exp': '이 정산 내역을 삭제할까요?',
+      '.btn-del-prop': '이 제안안을 삭제할까요?',
+      '#btn-sm-delete': '이 스탬프를 삭제할까요? 핀 댓글도 함께 사라져요.',
+      '.btn-remove-staff': '이 운영진을 명단에서 삭제할까요?',
+      '.btn-reject-staff': '이 입장 요청을 거절할까요?'
+    };
+
+    document.addEventListener('click', (e) => {
+      for (const [selector, message] of Object.entries(DELETE_GUARDS)) {
+        if (e.target.closest(selector)) {
+          if (!window.confirm(message + '\n되돌릴 수 없어요.')) {
+            e.stopPropagation();
+            e.preventDefault();
+          }
+          return;
+        }
+      }
+    }, true);
+
     (async function init() {
       const { data: { session } } = await sb.auth.getSession();
       await handleSession(session);
