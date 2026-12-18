@@ -934,7 +934,7 @@
                       style="left:${item.x}%; top:${item.y}%;"
                     >
                       <span>${item.icon}</span>
-                      <span class="max-w-[95px] sm:max-w-[140px] truncate">${esc(item.label)}</span>
+                      <span class="hidden sm:inline-block max-w-[140px] truncate">${esc(item.label)}</span>
                       ${cCnt > 0 ? `<span class="text-[10px] px-1 rounded-full t-soft t-text">💬${cCnt}</span>` : ''}
                       ${item.cleanupDone ? '<span class="text-[10px]">🧹</span>' : item.setupDone ? '<span class="text-[10px]">✅</span>' : ''}
                     </div>
