@@ -1983,9 +1983,19 @@
       const { data: { session } } = await sb.auth.getSession();
       await handleSession(session);
 
-      sb.auth.onAuthStateChange(async (event, newSession) => {
-        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
-          await handleSession(newSession);
+            sb.auth.onAuthStateChange((event, newSession) => {
+        if (event === 'SIGNED_OUT') {
+          setTimeout(() => handleSession(null), 0);
+          return;
+        }
+        if (event === 'TOKEN_REFRESHED') {
+          state.session = newSession;
+          return;
+        }
+        if (event === 'SIGNED_IN') {
+          const sameUser = state.session?.user?.id && state.session.user.id === newSession?.user?.id;
+          if (sameUser) { state.session = newSession; return; }
+          setTimeout(() => handleSession(newSession), 0);
         }
       });
     })();
