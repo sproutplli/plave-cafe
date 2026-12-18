@@ -64,7 +64,7 @@
   <div id="toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[80] bg-slate-900/95 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-2xl shadow-xl opacity-0 pointer-events-none transition-opacity duration-200 whitespace-nowrap max-w-[90vw] truncate"></div>
 
   <!-- Modal / Drawer Overlay -->
-  <div id="modal-backdrop" class="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-xs hidden items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="modal-backdrop" class="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-sm hidden items-end sm:items-center justify-center p-0 sm:p-4">
     <div id="modal-panel" class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 max-h-[88vh] overflow-y-auto"></div>
   </div>
 
@@ -105,21 +105,22 @@
     ];
 
     const TASK_CATS = ['일반', '미디어', '발주', '현장', '철수'];
-    const OPINION_CATS = ['데코', '특전', '이벤트', '운영'];
+    const OPINION_CATS = ['컨셉/테마', '특전', '데코/배치', '럭키드로우/이벤트', '홍보/공지'];
+    const OPINION_STATUSES = ['논의중', '확정', '보류'];
     const INV_TYPES = ['특전', '럭키드로우', '판매', '나눔'];
     const INV_STATUSES = ['준비중', '발주완료', '배송완료', '현장배부중', '소진'];
 
     const DEFAULT_CAFE_INFO = {
-  address: '325 Fifth Ave, New York, NY 10016',
-  storePhone: '',
-  email: '',
-  managerMisa: '',
-  managerMiho: '',
-  setupWeekend: '10:00 AM',
-  setupWeekday: '11:00 AM',
-  eventEnd: '5:00 PM',
-  teardownEnd: '6:00 PM'
-};
+      address: '325 Fifth Ave, New York, NY 10016',
+      storePhone: '',
+      email: '',
+      managerMisa: '',
+      managerMiho: '',
+      setupWeekend: '10:00 AM',
+      setupWeekday: '11:00 AM',
+      eventEnd: '5:00 PM',
+      teardownEnd: '6:00 PM'
+    };
 
     // =========================================================================
     // 3. APPLICATION STATE
@@ -136,6 +137,7 @@
       activeTab: 'home',         // 'home' | 'map' | 'plan' | 'inventory' | 'expenses' | 'admin'
       planSubTab: 'tasks',       // 'tasks' | 'opinions'
       taskFilter: 'all',         // 'all' | 'todo' | 'done'
+      opinionFilter: '전체',     // '전체' | OPINION_CATS...
 
       proposals: [],
       activeProposalId: null,
@@ -161,6 +163,52 @@
       return String(v ?? '').replace(/[&<>"']/g, s => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[s]));
+    }
+
+    function normalizeOpinionCat(cat) {
+      if (cat === '데코') return '데코/배치';
+      if (cat === '이벤트') return '럭키드로우/이벤트';
+      if (cat === '운영') return '홍보/공지';
+      return cat || '컨셉/테마';
+    }
+
+    function parseOpinion(op) {
+      const raw = op?.content || '';
+      if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.__v === 2) {
+            return {
+              title: parsed.title || '',
+              body: parsed.body || '',
+              status: OPINION_STATUSES.includes(parsed.status) ? parsed.status : '논의중',
+              comments: Array.isArray(parsed.comments) ? parsed.comments : []
+            };
+          }
+        } catch (e) {}
+      }
+      return {
+        title: '',
+        body: raw,
+        status: '논의중',
+        comments: []
+      };
+    }
+
+    function serializeOpinion({ title, body, status, comments }) {
+      return JSON.stringify({
+        __v: 2,
+        title: title || '',
+        body: body || '',
+        status: OPINION_STATUSES.includes(status) ? status : '논의중',
+        comments: Array.isArray(comments) ? comments : []
+      });
+    }
+
+    function getOpinionStatusStyle(status) {
+      if (status === '확정') return 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100';
+      if (status === '보류') return 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200';
+      return 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100';
     }
 
     let toastTimer = null;
@@ -274,7 +322,6 @@
         const matched = staffRows.find(r => (r.email || '').toLowerCase() === userEmail);
 
         if (!matched) {
-          // Case B: Not found in allowed_staff -> Request Access screen
           cleanupChannels();
           state.accessState = 'unregistered';
           state.currentStaff = null;
@@ -284,7 +331,6 @@
         }
 
         if (matched.status !== 'approved') {
-          // Case C: Pending approval -> Waiting screen + Realtime unlock
           state.accessState = 'pending';
           state.currentStaff = matched;
           state.authLoading = false;
@@ -293,7 +339,6 @@
           return;
         }
 
-        // Case A: Approved staff
         cleanupChannels();
         state.accessState = 'approved';
         state.currentStaff = matched;
@@ -395,7 +440,7 @@
         },
         {
           id: 'st-4', type: 'photozone', icon: '📸', label: '거울 벽면 포토존',
-          x: 34, y: 10, note: '거울 무손상 시트지 및 가랜드 장식',
+          x: 54, y: 28, note: 'WC 옆 거울 무손상 시트지 및 가랜드 장식',
           setupDone: false, cleanupDone: false, comments: []
         }
       ];
@@ -422,8 +467,13 @@
         sb.from('opinions').insert({
           project_id: proj.id,
           author: staffName,
-          category: '데코',
-          content: '전면 유리창에 메인 포스터를 붙이고 거울 벽면을 포토존으로 꾸미면 동선이 깔끔할 것 같아요!',
+          category: '데코/배치',
+          content: serializeOpinion({
+            title: '전면 유리 포스터 & 거울 포토존 동선안',
+            body: '전면 유리창에 메인 포스터를 붙이고 화장실 앞 거울 벽면을 포토존으로 꾸미면 동선이 깔끔할 것 같아요!',
+            status: '논의중',
+            comments: []
+          }),
           votes: [state.currentStaff.email.toLowerCase()]
         })
       ]);
@@ -471,7 +521,7 @@
           } else if (state.activeProjectId) {
             await loadProjectChildren(state.activeProjectId);
           }
-          render();
+          renderSafe();
         });
       });
       ch.subscribe();
@@ -664,7 +714,7 @@
                 <button data-tab="${item.id}" class="btn-tab relative flex flex-col items-center justify-center py-2.5 gap-0.5 transition ${active ? 't-text font-extrabold' : 'text-slate-500 font-medium'}">
                   <span class="text-lg leading-none relative">
                     ${item.icon}
-                    ${item.badge > 0 ? `<span class="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-xs">${item.badge}</span>` : ''}
+                    ${item.badge > 0 ? `<span class="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center shadow-sm">${item.badge}</span>` : ''}
                   </span>
                   <span class="text-[11px] tracking-tight">${item.label}</span>
                   ${active ? '<span class="absolute top-0 left-1/4 right-1/4 h-0.5 t-bg rounded-full"></span>' : ''}
@@ -703,7 +753,7 @@
       return `
         <div class="space-y-4">
           <!-- Live 30-drink / $250 Guarantee Gauge -->
-          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
             <div class="flex items-start justify-between gap-2 mb-3">
               <div>
                 <span class="inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-full t-soft t-text mb-1">🧋 최소 매출 보증 실시간 카운터</span>
@@ -718,7 +768,7 @@
 
             <div class="grid grid-cols-3 gap-2 mb-3">
               <button data-drink-delta="-1" class="btn-drink py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-extrabold text-sm active:scale-95">-1</button>
-              <button data-drink-delta="1" class="btn-drink py-2.5 rounded-xl t-bg text-white font-extrabold text-base shadow-xs active:scale-95">+1</button>
+              <button data-drink-delta="1" class="btn-drink py-2.5 rounded-xl t-bg text-white font-extrabold text-base shadow-sm active:scale-95">+1</button>
               <button data-drink-delta="5" class="btn-drink py-2.5 rounded-xl t-soft t-text border t-border font-extrabold text-sm active:scale-95">+5</button>
             </div>
 
@@ -730,7 +780,7 @@
           </section>
 
           <!-- Fan Notice Copy Box -->
-          <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between gap-2 mb-2">
               <h3 class="font-extrabold text-sm text-slate-900">📢 팬 공지 필수 문구</h3>
               <button id="btn-copy-fan-notice" class="px-3 py-1.5 rounded-xl t-bg text-white text-xs font-bold active:scale-95">📋 복사하기</button>
@@ -741,7 +791,7 @@
           </section>
 
           <!-- Xing Fu Tang Guidelines -->
-          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
             <h3 class="font-extrabold text-sm sm:text-base text-slate-900 mb-3">📌 ${esc(proj.cafe_name)} 가이드라인</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs sm:text-sm">
               <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
@@ -768,7 +818,7 @@
           </section>
 
           <!-- Editable Store & Manager Emergency Contacts -->
-          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
             <div class="flex items-center justify-between mb-3">
               <h3 class="font-extrabold text-sm sm:text-base text-slate-900">📞 매장 & 매니저 비상 연락망</h3>
               <button id="btn-toggle-edit-contacts" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">
@@ -809,29 +859,29 @@
                 <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-2">
                   <div class="min-w-0">
                     <div class="text-slate-500">주소</div>
-                    <div class="font-bold text-slate-800 truncate">${esc(info.address)}</div>
+                    <div class="font-bold text-slate-800 truncate">${esc(info.address || '미입력')}</div>
                   </div>
-                  <button data-copy="${esc(info.address)}" class="btn-copy-raw px-2.5 py-1 rounded-lg t-soft t-text font-bold shrink-0">복사</button>
+                  ${info.address ? `<button data-copy="${esc(info.address)}" class="btn-copy-raw px-2.5 py-1 rounded-lg t-soft t-text font-bold shrink-0">복사</button>` : ''}
                 </div>
                 <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between gap-2">
                   <div class="min-w-0">
                     <div class="text-slate-500">이메일</div>
-                    <div class="font-bold text-slate-800 truncate">${esc(info.email)}</div>
+                    <div class="font-bold text-slate-800 truncate">${esc(info.email || '미입력 (✏️ 수정에서 입력)')}</div>
                   </div>
-                  <button data-copy="${esc(info.email)}" class="btn-copy-raw px-2.5 py-1 rounded-lg t-soft t-text font-bold shrink-0">복사</button>
+                  ${info.email ? `<button data-copy="${esc(info.email)}" class="btn-copy-raw px-2.5 py-1 rounded-lg t-soft t-text font-bold shrink-0">복사</button>` : ''}
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <a href="tel:${esc(info.storePhone)}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
-                    <div><div class="text-slate-500">매장 대표</div><div class="font-bold text-slate-800">${esc(info.storePhone)}</div></div>
-                    <span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>
+                  <a href="${info.storePhone ? 'tel:' + esc(info.storePhone) : 'javascript:void(0)'}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
+                    <div><div class="text-slate-500">매장 대표</div><div class="font-bold text-slate-800">${esc(info.storePhone || '미입력')}</div></div>
+                    ${info.storePhone ? '<span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>' : ''}
                   </a>
-                  <a href="tel:${esc(info.managerMisa)}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
-                    <div><div class="text-slate-500">Misa</div><div class="font-bold text-slate-800">${esc(info.managerMisa)}</div></div>
-                    <span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>
+                  <a href="${info.managerMisa ? 'tel:' + esc(info.managerMisa) : 'javascript:void(0)'}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
+                    <div><div class="text-slate-500">Misa</div><div class="font-bold text-slate-800">${esc(info.managerMisa || '미입력')}</div></div>
+                    ${info.managerMisa ? '<span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>' : ''}
                   </a>
-                  <a href="tel:${esc(info.managerMiho)}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
-                    <div><div class="text-slate-500">Miho</div><div class="font-bold text-slate-800">${esc(info.managerMiho)}</div></div>
-                    <span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>
+                  <a href="${info.managerMiho ? 'tel:' + esc(info.managerMiho) : 'javascript:void(0)'}" class="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50">
+                    <div><div class="text-slate-500">Miho</div><div class="font-bold text-slate-800">${esc(info.managerMiho || '미입력')}</div></div>
+                    ${info.managerMiho ? '<span class="px-2 py-1 rounded-lg t-soft t-text font-bold">전화</span>' : ''}
                   </a>
                 </div>
               </div>
@@ -857,10 +907,10 @@
       return `
         <div class="space-y-3.5">
           <!-- Proposal Switcher -->
-          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5">
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               ${state.proposals.map(p => `
-                <button data-prop-id="${esc(p.id)}" class="btn-sel-prop px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${p.id === prop?.id ? 't-bg text-white shadow-xs' : 'bg-slate-100 text-slate-700'}">
+                <button data-prop-id="${esc(p.id)}" class="btn-sel-prop px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${p.id === prop?.id ? 't-bg text-white shadow-sm' : 'bg-slate-100 text-slate-700'}">
                   ${p.is_master ? '⭐ ' : '💡 '}${esc(p.title)}
                 </button>
               `).join('')}
@@ -888,7 +938,7 @@
           </div>
 
           <!-- Interactive Floor Plan -->
-          <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-xs">
+          <div class="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-sm">
             <div id="floor-stage" class="relative w-full aspect-[800/520] bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
               <svg viewBox="0 0 800 520" class="w-full h-full pointer-events-none select-none">
                 <rect x="24" y="20" width="752" height="480" fill="#FFFFFF" stroke="#334155" stroke-width="4" rx="4" />
@@ -947,16 +997,20 @@
             </p>
           </div>
 
-<div class="sm:hidden bg-white rounded-2xl border border-slate-200 p-3 shadow-xs">
+          <!-- Mobile Stamp List -->
+          <div class="sm:hidden bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
             <div class="text-[11px] font-bold text-slate-500 mb-2">📍 도면 항목 (누르면 상세/체크)</div>
             <div class="flex flex-wrap gap-1.5">
-              ${items.map(item => `<button data-open-stamp="${esc(item.id)}" class="btn-open-stamp px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-700">${item.icon} ${esc(item.label)}</button>`).join('')}
+              ${items.map(item => `
+                <button data-open-stamp="${esc(item.id)}" class="btn-open-stamp px-2.5 py-1.5 rounded-lg bg-slate-50 active:bg-slate-200 border border-slate-200 text-[11px] font-bold text-slate-700">
+                  ${item.icon} ${esc(item.label)}
+                </button>
+              `).join('')}
             </div>
           </div>
 
           <!-- Stamp Palette -->
-          
-          <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm">
             <div class="text-[11px] font-bold text-slate-500 mb-2">🎨 스탬프 추가 (누르면 도면 중앙에 배치됩니다)</div>
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               ${STAMPS.map(st => `
@@ -979,11 +1033,11 @@
         <div class="space-y-4">
           <!-- Segmented Toggle -->
           <div class="grid grid-cols-2 gap-1 bg-slate-200/70 p-1 rounded-2xl">
-            <button data-plan-sub="tasks" class="btn-plan-sub py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${isTasks ? 'bg-white t-text shadow-xs' : 'text-slate-600'}">
-              📅 타임라인 체크리스트
+            <button data-plan-sub="tasks" class="btn-plan-sub py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${isTasks ? 'bg-white t-text shadow-sm' : 'text-slate-600'}">
+              📅 타임라인
             </button>
-            <button data-plan-sub="opinions" class="btn-plan-sub py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${!isTasks ? 'bg-white t-text shadow-xs' : 'text-slate-600'}">
-              💡 운영진 의견/투표
+            <button data-plan-sub="opinions" class="btn-plan-sub py-2 rounded-xl text-xs sm:text-sm font-extrabold transition ${!isTasks ? 'bg-white t-text shadow-sm' : 'text-slate-600'}">
+              💡 의견정리 (${state.opinions.length})
             </button>
           </div>
 
@@ -1004,7 +1058,7 @@
 
       return `
         <div class="space-y-3.5">
-          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <div class="flex items-center justify-between text-xs font-bold mb-1.5">
               <span class="text-slate-700">전체 진행률</span>
               <span class="t-text">${done}/${total} 완료 (${pct}%)</span>
@@ -1014,7 +1068,7 @@
             </div>
           </div>
 
-          <form id="form-add-task" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs grid grid-cols-2 sm:grid-cols-12 gap-2">
+          <form id="form-add-task" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm grid grid-cols-2 sm:grid-cols-12 gap-2">
             <input id="tk-dday" type="text" required placeholder="D-Day (예: D-3)" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
             <select id="tk-cat" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs t-ring">
               ${TASK_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}
@@ -1030,7 +1084,7 @@
             `).join('')}
           </div>
 
-          <div class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-xs overflow-hidden">
+          <div class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-sm overflow-hidden">
             ${filtered.length === 0 ? '<div class="p-8 text-center text-xs text-slate-400">표시할 일정이 없습니다.</div>' : filtered.map(t => `
               <div class="p-3.5 flex items-start justify-between gap-2.5">
                 <label class="flex items-start gap-2.5 flex-1 cursor-pointer">
@@ -1054,42 +1108,115 @@
 
     function renderOpinionsSection() {
       const myEmail = state.currentStaff.email.toLowerCase();
-      return `
-        <div class="space-y-3.5">
-          <form id="form-add-opinion" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-extrabold text-slate-800">새 의견 올리기</span>
-              <select id="op-cat" class="border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-bold t-ring">
-                ${OPINION_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}
-              </select>
-            </div>
-            <textarea id="op-content" rows="2" required placeholder="데코, 특전, 이벤트, 운영 아이디어를 자유롭게 남겨주세요!" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring"></textarea>
-            <div class="flex justify-end">
-              <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold">등록</button>
-            </div>
-          </form>
+      const filterCats = ['전체', ...OPINION_CATS];
+      const filtered = state.opinions.filter(op => {
+        if (state.opinionFilter === '전체') return true;
+        return normalizeOpinionCat(op.category) === state.opinionFilter;
+      });
 
-          <div class="space-y-2.5">
-            ${state.opinions.length === 0 ? '<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-400">등록된 의견이 없습니다.</div>' : state.opinions.map(op => {
-              const votes = Array.isArray(op.votes) ? op.votes : [];
-              const voted = votes.includes(myEmail);
-              return `
-                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
-                  <div class="flex items-center justify-between">
-                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full t-soft t-text">${esc(op.category)}</span>
-                    <button data-del-op="${esc(op.id)}" class="btn-del-op text-xs text-slate-400 hover:text-rose-600">삭제</button>
-                  </div>
-                  <p class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">${esc(op.content)}</p>
-                  <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                    <span class="text-slate-500">작성: <strong class="text-slate-700">${esc(op.author)}</strong></span>
-                    <button data-vote-op="${esc(op.id)}" class="btn-vote-op px-3 py-1.5 rounded-xl font-bold transition ${voted ? 't-bg text-white' : 'bg-slate-100 text-slate-700'}">
-                      👍 공감 ${votes.length}
-                    </button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
+      return `
+        <div class="space-y-4">
+          <!-- Category Filter Bar & New Idea Button -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              ${filterCats.map(cat => {
+                const active = state.opinionFilter === cat;
+                return `
+                  <button data-op-filter="${esc(cat)}" class="btn-op-filter px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${active ? 't-bg text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+                    ${esc(cat)}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+            <button id="btn-open-new-opinion" class="px-4 py-2 rounded-full t-bg text-white text-xs font-extrabold shadow-sm active:scale-95 whitespace-nowrap shrink-0">
+              + 새 아이디어 작성
+            </button>
           </div>
+
+          <!-- Idea Cards Grid -->
+          ${filtered.length === 0 ? `
+            <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2 shadow-sm">
+              <div class="text-2xl">💡</div>
+              <p class="text-xs sm:text-sm text-slate-400 font-semibold">
+                ${state.opinionFilter === '전체' ? '아직 등록된 아이디어가 없습니다.' : `'${esc(state.opinionFilter)}' 카테고리에 등록된 아이디어가 없습니다.`}
+              </p>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              ${filtered.map(op => {
+                const parsed = parseOpinion(op);
+                const catLabel = normalizeOpinionCat(op.category);
+                const votes = Array.isArray(op.votes) ? op.votes : [];
+                const voted = votes.includes(myEmail);
+                const statusCls = getOpinionStatusStyle(parsed.status);
+
+                return `
+                  <article class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3.5">
+                    <div class="space-y-2.5">
+                      <!-- Card Header: Category + Status Cycle + Delete -->
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full t-soft t-text">${esc(catLabel)}</span>
+                        <div class="flex items-center gap-1.5">
+                          <button
+                            data-op-id="${esc(op.id)}"
+                            title="누르면 상태가 바뀝니다 (논의중 → 확정 → 보류)"
+                            class="btn-cycle-op-status px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold transition active:scale-95 ${statusCls}"
+                          >
+                            ${esc(parsed.status)} ↻
+                          </button>
+                          <button data-del-op="${esc(op.id)}" class="btn-del-op text-xs text-slate-300 hover:text-rose-500 px-1" title="삭제">✕</button>
+                        </div>
+                      </div>
+
+                      <!-- Title & Body -->
+                      <div>
+                        ${parsed.title ? `<h3 class="font-extrabold text-sm sm:text-base text-slate-900 leading-snug mb-1.5">${esc(parsed.title)}</h3>` : ''}
+                        <p class="text-xs sm:text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">${esc(parsed.body)}</p>
+                      </div>
+                    </div>
+
+                    <div class="space-y-3">
+                      <!-- Author & Like Button -->
+                      <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
+                        <span class="text-slate-500">작성자: <strong class="text-slate-800">${esc(op.author)}</strong></span>
+                        <button data-vote-op="${esc(op.id)}" class="btn-vote-op px-3 py-1.5 rounded-xl font-bold transition active:scale-95 ${voted ? 't-bg text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}">
+                          👍 좋아요 ${votes.length}
+                        </button>
+                      </div>
+
+                      <!-- Inline Comments List -->
+                      ${parsed.comments.length > 0 ? `
+                        <div class="space-y-1.5">
+                          ${parsed.comments.map(c => `
+                            <div class="bg-slate-50 rounded-xl px-3 py-2 text-xs flex items-start justify-between gap-2">
+                              <div class="leading-relaxed min-w-0 break-words">
+                                <strong class="t-text mr-1.5">${esc(c.author)}</strong>
+                                <span class="text-slate-700">${esc(c.text)}</span>
+                              </div>
+                              ${c.time ? `<span class="text-[10px] text-slate-400 shrink-0 mt-0.5">${esc(c.time)}</span>` : ''}
+                            </div>
+                          `).join('')}
+                        </div>
+                      ` : ''}
+
+                      <!-- Inline Comment Input -->
+                      <form data-op-id="${esc(op.id)}" class="form-op-comment flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          required
+                          placeholder="운영진 댓글 남기기..."
+                          class="inp-op-comment flex-1 min-w-0 border border-slate-200 rounded-full px-3.5 py-2 text-xs t-ring"
+                        />
+                        <button type="submit" class="px-4 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shrink-0 active:scale-95">
+                          등록
+                        </button>
+                      </form>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `}
         </div>
       `;
     }
@@ -1100,7 +1227,7 @@
     function renderInventoryTab() {
       return `
         <div class="space-y-4">
-          <form id="form-add-inv" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs grid grid-cols-2 sm:grid-cols-12 gap-2">
+          <form id="form-add-inv" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm grid grid-cols-2 sm:grid-cols-12 gap-2">
             <input id="inv-name" type="text" required placeholder="품목명 (예: 컵홀더)" class="col-span-2 sm:col-span-3 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
             <select id="inv-type" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs t-ring">
               ${INV_TYPES.map(t => `<option value="${t}">${t}</option>`).join('')}
@@ -1118,7 +1245,7 @@
               const pct = Math.min(100, Math.round((rem / total) * 100));
               const low = rem <= Math.ceil(total * 0.1);
               return `
-                <div class="bg-white rounded-2xl border ${low ? 'border-rose-300' : 'border-slate-200'} p-4 shadow-xs space-y-3">
+                <div class="bg-white rounded-2xl border ${low ? 'border-rose-300' : 'border-slate-200'} p-4 shadow-sm space-y-3">
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5 mb-1">
@@ -1169,7 +1296,6 @@
       const n = Math.max(1, Number(state.splitCount || 1));
       const perPerson = netCost / n;
 
-      // Transfer calculation among approved staff + payers
       const approvedNames = state.staffList.filter(s => s.status === 'approved').map(s => s.name);
       const pSet = new Set(approvedNames);
       state.expenses.filter(e => e.entry_type === 'expense').forEach(e => pSet.add(e.paid_by));
@@ -1202,19 +1328,19 @@
       return `
         <div class="space-y-4">
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
               <div class="text-[11px] text-slate-500">총 지출</div>
               <div class="text-lg font-extrabold text-rose-600 mt-0.5">$${totalExp.toFixed(2)}</div>
             </div>
-            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
               <div class="text-[11px] text-slate-500">총 수익</div>
               <div class="text-lg font-extrabold text-emerald-600 mt-0.5">$${totalInc.toFixed(2)}</div>
             </div>
-            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
               <div class="text-[11px] text-slate-500">순비용</div>
               <div class="text-lg font-extrabold text-slate-900 mt-0.5">$${netCost.toFixed(2)}</div>
             </div>
-            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] text-slate-500">1/N 인당</span>
                 <input id="inp-split-n" type="number" min="1" max="30" value="${n}" class="w-11 text-center text-[11px] font-bold border border-slate-200 rounded-md py-0.5" />
@@ -1223,7 +1349,7 @@
             </div>
           </div>
 
-          <form id="form-add-exp" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs grid grid-cols-2 sm:grid-cols-12 gap-2">
+          <form id="form-add-exp" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm grid grid-cols-2 sm:grid-cols-12 gap-2">
             <select id="ex-type" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs font-bold t-ring">
               <option value="expense">💸 지출</option>
               <option value="income">💵 수익</option>
@@ -1234,7 +1360,7 @@
             <button type="submit" class="col-span-2 sm:col-span-2 t-bg text-white rounded-xl py-2 text-xs font-bold">+ 기록</button>
           </form>
 
-          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
             <h3 class="font-extrabold text-sm text-slate-900">🧮 자동 정산 송금표 (${names.length}명 기준)</h3>
             ${transfers.length === 0
               ? '<p class="text-xs text-emerald-600 font-semibold">정산할 송금 내역이 없습니다.</p>'
@@ -1245,7 +1371,7 @@
               `).join('')}
           </div>
 
-          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
             <h3 class="font-extrabold text-sm text-slate-900 mb-2.5">🧾 전체 내역</h3>
             <div class="divide-y divide-slate-100 text-xs sm:text-sm">
               ${state.expenses.length === 0 ? '<p class="py-6 text-center text-xs text-slate-400">기록된 내역이 없습니다.</p>' : state.expenses.map(e => `
@@ -1279,7 +1405,7 @@
       return `
         <div class="space-y-4">
           <!-- Section 1: Pending Requests -->
-          <section class="bg-white rounded-2xl border ${pendingList.length > 0 ? 'border-rose-300' : 'border-slate-200'} p-4 sm:p-5 shadow-xs">
+          <section class="bg-white rounded-2xl border ${pendingList.length > 0 ? 'border-rose-300' : 'border-slate-200'} p-4 sm:p-5 shadow-sm">
             <div class="flex items-center justify-between mb-3">
               <h2 class="font-extrabold text-sm sm:text-base text-slate-900">🔔 승인 대기 중인 요청</h2>
               <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold ${pendingList.length > 0 ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-500'}">${pendingList.length}건</span>
@@ -1293,7 +1419,7 @@
                       <div class="text-xs text-slate-600 truncate">${esc(p.email)}</div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
-                      <button data-approve-email="${esc(p.email)}" class="btn-approve-staff px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">승인 ✅</button>
+                      <button data-approve-email="${esc(p.email)}" class="btn-approve-staff px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">승인 ✅</button>
                       <button data-reject-email="${esc(p.email)}" class="btn-reject-staff px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold">거절 ❌</button>
                     </div>
                   </div>
@@ -1303,7 +1429,7 @@
           </section>
 
           <!-- Section 2: Pre-invite Staff -->
-          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-extrabold text-sm sm:text-base text-slate-900">💌 운영진 미리 초대하기</h3>
               <button id="btn-copy-invite" class="px-3 py-1.5 rounded-xl t-soft t-text border t-border text-xs font-bold active:scale-95">
@@ -1322,7 +1448,7 @@
           </section>
 
           <!-- Section 3: Approved Staff List -->
-          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs">
+          <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
             <h3 class="font-extrabold text-sm sm:text-base text-slate-900 mb-3">✅ 승인된 운영진 목록 (${approvedList.length}명)</h3>
             <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
               ${approvedList.map(st => {
@@ -1464,6 +1590,27 @@
     // =========================================================================
     // 9. MASTER RENDER & EVENT BINDING
     // =========================================================================
+   let pendingRender = false;
+
+    function userIsEditing() {
+      const root = document.getElementById('root');
+      if (!root) return false;
+      const active = document.activeElement;
+      if (active && root.contains(active) && ['INPUT', 'TEXTAREA'].includes(active.tagName) && active.type !== 'checkbox') return true;
+      return Array.from(root.querySelectorAll('input:not([type=checkbox]), textarea')).some(el => el.value !== el.defaultValue);
+    }
+
+    function renderSafe() {
+      if (userIsEditing()) { pendingRender = true; return; }
+      render();
+    }
+
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (pendingRender && !userIsEditing()) { pendingRender = false; render(); }
+      }, 200);
+    });
+
     function render() {
       const root = document.getElementById('root');
       if (state.authLoading) {
@@ -1747,9 +1894,7 @@
           b.addEventListener('click', () => openStampModal(b.dataset.openStamp));
         });
 
-
         const stage = document.getElementById('floor-stage');
-        
         document.querySelectorAll('.map-stamp').forEach(el => {
           el.addEventListener('pointerdown', (e) => {
             const id = el.dataset.stampId;
@@ -1822,21 +1967,98 @@
             });
           });
         } else {
-          document.getElementById('form-add-opinion')?.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const content = document.getElementById('op-content').value.trim();
-            if (!content) return;
-            const { error } = await sb.from('opinions').insert({
-              project_id: proj.id,
-              author: state.currentStaff.name,
-              category: document.getElementById('op-cat').value,
-              content,
-              votes: [state.currentStaff.email.toLowerCase()]
+          // Category filter pills
+          document.querySelectorAll('.btn-op-filter').forEach(btn => {
+            btn.addEventListener('click', () => {
+              state.opinionFilter = btn.dataset.opFilter;
+              render();
             });
-            if (error) showToast('등록 실패: ' + error.message);
-            else { await loadProjectChildren(proj.id); render(); }
           });
 
+          // Open new idea modal
+          document.getElementById('btn-open-new-opinion')?.addEventListener('click', () => {
+            const defaultCat = state.opinionFilter !== '전체' ? state.opinionFilter : OPINION_CATS[0];
+            openModal(`
+              <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                <h3 class="text-base font-extrabold text-slate-900">💡 새 아이디어 작성</h3>
+                <button id="btn-op-close" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">✕</button>
+              </div>
+              <form id="form-new-opinion" class="space-y-3 text-xs sm:text-sm">
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-1">카테고리</label>
+                    <select id="op-new-cat" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold t-ring">
+                      ${OPINION_CATS.map(c => `<option value="${esc(c)}" ${c === defaultCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-1">진행 상태</label>
+                    <select id="op-new-status" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold t-ring">
+                      ${OPINION_STATUSES.map(st => `<option value="${esc(st)}">${esc(st)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-500 mb-1">제목</label>
+                  <input id="op-new-title" type="text" required placeholder="예: 노아 공주님 라벤더 티파티 컨셉" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-semibold t-ring" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-slate-500 mb-1">상세 내용</label>
+                  <textarea id="op-new-body" rows="4" required placeholder="아이디어에 대한 구체적인 설명을 남겨주세요!" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm t-ring"></textarea>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                  <button type="button" id="btn-op-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">취소</button>
+                  <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold shadow-sm">아이디어 등록</button>
+                </div>
+              </form>
+            `);
+
+            document.getElementById('btn-op-close').onclick = closeModal;
+            document.getElementById('btn-op-cancel').onclick = closeModal;
+            document.getElementById('form-new-opinion').onsubmit = async (e) => {
+              e.preventDefault();
+              const category = document.getElementById('op-new-cat').value;
+              const status = document.getElementById('op-new-status').value;
+              const title = document.getElementById('op-new-title').value.trim();
+              const body = document.getElementById('op-new-body').value.trim();
+              if (!title || !body) return;
+
+              const { error } = await sb.from('opinions').insert({
+                project_id: proj.id,
+                author: state.currentStaff.name,
+                category,
+                content: serializeOpinion({ title, body, status, comments: [] }),
+                votes: [state.currentStaff.email.toLowerCase()]
+              });
+              if (error) {
+                showToast('등록 실패: ' + error.message);
+                return;
+              }
+              closeModal();
+              await loadProjectChildren(proj.id);
+              render();
+              showToast('새 아이디어가 등록되었습니다!');
+            };
+          });
+
+          // Cycle status pill (논의중 -> 확정 -> 보류)
+          document.querySelectorAll('.btn-cycle-op-status').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const op = state.opinions.find(o => o.id === btn.dataset.opId);
+              if (!op) return;
+              const parsed = parseOpinion(op);
+              const nextIdx = (OPINION_STATUSES.indexOf(parsed.status) + 1) % OPINION_STATUSES.length;
+              parsed.status = OPINION_STATUSES[nextIdx];
+              const nextContent = serializeOpinion(parsed);
+              op.content = nextContent;
+              render();
+              const { error } = await sb.from('opinions').update({ content: nextContent }).eq('id', op.id);
+              if (error) showToast('상태 변경 실패: ' + error.message);
+              else showToast(`상태가 '${parsed.status}'(으)로 변경되었습니다.`);
+            });
+          });
+
+          // Like toggle
           document.querySelectorAll('.btn-vote-op').forEach(btn => {
             btn.addEventListener('click', async () => {
               const op = state.opinions.find(o => o.id === btn.dataset.voteOp);
@@ -1851,10 +2073,33 @@
             });
           });
 
+          // Inline comment submit
+          document.querySelectorAll('.form-op-comment').forEach(form => {
+            form.addEventListener('submit', async (e) => {
+              e.preventDefault();
+              const op = state.opinions.find(o => o.id === form.dataset.opId);
+              if (!op) return;
+              const input = form.querySelector('.inp-op-comment');
+              const text = input?.value.trim();
+              if (!text) return;
+              const parsed = parseOpinion(op);
+              const now = new Date();
+              const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+              parsed.comments.push({ author: state.currentStaff.name, text, time });
+              const nextContent = serializeOpinion(parsed);
+              op.content = nextContent;
+              render();
+              const { error } = await sb.from('opinions').update({ content: nextContent }).eq('id', op.id);
+              if (error) showToast('댓글 등록 실패: ' + error.message);
+            });
+          });
+
+          // Delete idea
           document.querySelectorAll('.btn-del-op').forEach(btn => {
             btn.addEventListener('click', async () => {
               await sb.from('opinions').delete().eq('id', btn.dataset.delOp);
-              await loadProjectChildren(proj.id); render();
+              await loadProjectChildren(proj.id);
+              render();
             });
           });
         }
@@ -1997,7 +2242,7 @@
       const { data: { session } } = await sb.auth.getSession();
       await handleSession(session);
 
-            sb.auth.onAuthStateChange((event, newSession) => {
+      sb.auth.onAuthStateChange((event, newSession) => {
         if (event === 'SIGNED_OUT') {
           setTimeout(() => handleSession(null), 0);
           return;
