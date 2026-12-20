@@ -2076,14 +2076,15 @@
               const op = state.opinions.find(o => o.id === btn.dataset.opId);
               if (!op) return;
               const parsed = parseOpinion(op);
-              const nextIdx = (OPINION_STATUSES.indexOf(parsed.status) + 1) % OPINION_STATUSES.length;
-              parsed.status = OPINION_STATUSES[nextIdx];
-              const nextContent = serializeOpinion(parsed);
-              op.content = nextContent;
+              let nextStatus = '';
+              const { error } = await updateOpinionFresh(op.id, (p) => {
+                const nextIdx = (OPINION_STATUSES.indexOf(p.status) + 1) % OPINION_STATUSES.length;
+                p.status = OPINION_STATUSES[nextIdx];
+                nextStatus = p.status;
+              });
+              if (error) { showToast('상태 변경 실패: ' + error.message); return; }
               render();
-              const { error } = await sb.from('opinions').update({ content: nextContent }).eq('id', op.id);
-              if (error) showToast('상태 변경 실패: ' + error.message);
-              else showToast(`상태가 '${parsed.status}'(으)로 변경되었습니다.`);
+              showToast(`상태가 '${nextStatus}'(으)로 변경되었습니다.`);
             });
           });
 
@@ -2093,12 +2094,9 @@
               const op = state.opinions.find(o => o.id === btn.dataset.voteOp);
               if (!op) return;
               const me = state.currentStaff.email.toLowerCase();
-              const votes = Array.isArray(op.votes) ? [...op.votes] : [];
-              const idx = votes.indexOf(me);
-              if (idx > -1) votes.splice(idx, 1); else votes.push(me);
-              op.votes = votes;
+              const { error } = await toggleVoteFresh(op.id, me);
+              if (error) { showToast('좋아요 실패: ' + error.message); return; }
               render();
-              await sb.from('opinions').update({ votes }).eq('id', op.id);
             });
           });
 
@@ -2114,12 +2112,11 @@
               const parsed = parseOpinion(op);
               const now = new Date();
               const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-              parsed.comments.push({ author: state.currentStaff.name, text, time });
-              const nextContent = serializeOpinion(parsed);
-              op.content = nextContent;
+              const { error } = await updateOpinionFresh(op.id, (p) => {
+                p.comments.push({ author: state.currentStaff.name, text, time });
+              });
+              if (error) { showToast('댓글 등록 실패: ' + error.message); return; }
               render();
-              const { error } = await sb.from('opinions').update({ content: nextContent }).eq('id', op.id);
-              if (error) showToast('댓글 등록 실패: ' + error.message);
             });
           });
 
