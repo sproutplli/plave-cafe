@@ -1280,6 +1280,24 @@
                     </div>
                   </div>
 
+                  <div>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      ${(item.photos || []).map(ph => `
+                        <div class="relative w-14 h-14 rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                          <img data-photo-path="${esc(ph.path)}" class="btn-view-inv-photo w-full h-full object-cover cursor-pointer" alt="" />
+                          <button type="button" data-inv-photo-del="${esc(item.id)}" data-photo-id="${esc(ph.id)}" class="btn-del-inv-photo absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/75 text-white text-[9px] font-bold flex items-center justify-center">✕</button>
+                        </div>
+                      `).join('')}
+                      ${(item.photos || []).length < MAX_PHOTOS ? `
+                        <label class="w-14 h-14 rounded-lg border border-dashed border-slate-300 text-slate-400 text-[10px] font-bold flex flex-col items-center justify-center cursor-pointer active:scale-95">
+                          <span class="text-base leading-none">📷</span>
+                          <span>추가</span>
+                          <input type="file" accept="image/*" multiple data-inv-photo-add="${esc(item.id)}" class="inp-inv-photo hidden" />
+                        </label>
+                      ` : ''}
+                    </div>
+                  </div>
+
                   <div class="grid grid-cols-3 gap-2">
                     <button data-inv-id="${esc(item.id)}" data-delta="-5" ${soldOut ? 'disabled' : ''} class="btn-inv-cnt py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-sm active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">-5</button>
                     <button data-inv-id="${esc(item.id)}" data-delta="-1" ${soldOut ? 'disabled' : ''} class="btn-inv-cnt py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-extrabold text-base active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">-1</button>
@@ -2289,6 +2307,49 @@
 
       // --- TAB 4: INVENTORY ---
       if (state.activeTab === 'inventory') {
+        loadPhotoUrls(document.getElementById('root'));
+
+        document.querySelectorAll('.btn-view-inv-photo').forEach(img => {
+          img.addEventListener('click', () => { if (img.src) openPhotoLightbox(img.src); });
+        });
+
+        document.querySelectorAll('.inp-inv-photo').forEach(inp => {
+          inp.addEventListener('change', async (e) => {
+            const item = state.inventory.find(i => i.id === inp.dataset.invPhotoAdd);
+            const files = Array.from(e.target.files || []);
+            if (!item || !files.length) return;
+            const before = Array.isArray(item.photos) ? [...item.photos] : [];
+            const room = MAX_PHOTOS - before.length;
+            if (files.length > room) showToast(`항목당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+            showToast('사진 올리는 중...');
+            try {
+              const added = [];
+              for (const file of files.slice(0, room)) {
+                added.push(await uploadPhoto(file, 'inventory'));
+              }
+              const next = [...before, ...added];
+              const { error } = await sb.from('inventory_items').update({ photos: next }).eq('id', item.id);
+              if (error) throw error;
+              item.photos = next;
+              render();
+              showToast('사진이 첨부되었습니다!');
+            } catch (err) {
+              showToast('사진 올리기 실패: ' + err.message);
+            }
+          });
+        });
+
+        document.querySelectorAll('.btn-del-inv-photo').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const item = state.inventory.find(i => i.id === btn.dataset.invPhotoDel);
+            if (!item) return;
+            const next = (item.photos || []).filter(p => p.id !== btn.dataset.photoId);
+            const { error } = await sb.from('inventory_items').update({ photos: next }).eq('id', item.id);
+            if (error) { showToast('사진 삭제 실패: ' + error.message); return; }
+            item.photos = next;
+            render();
+          });
+        });
         document.getElementById('form-add-inv')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const qty = Math.max(1, Number(document.getElementById('inv-qty').value));
@@ -2439,6 +2500,7 @@
       '.btn-del-task': '이 일정을 삭제할까요?',
       '.btn-del-op': '이 아이디어를 삭제할까요? 댓글도 함께 사라져요.',
       '.btn-del-inv': '이 재고 항목을 삭제할까요?',
+      '.btn-del-inv-photo': '이 사진을 목록에서 삭제할까요?',
       '.btn-del-exp': '이 정산 내역을 삭제할까요?',
       '#btn-del-prop': '이 제안안을 삭제할까요?',
       '#btn-adopt-master': '이 제안안으로 확정안을 덮어쓸까요?',
