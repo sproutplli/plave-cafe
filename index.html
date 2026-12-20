@@ -1591,7 +1591,35 @@
     // =========================================================================
     // 9. MASTER RENDER & EVENT BINDING
     // =========================================================================
-   let pendingRender = false;
+   async function updateOpinionFresh(opId, mutate) {
+      const { data: fresh, error: readErr } = await sb.from('opinions').select('*').eq('id', opId).single();
+      if (readErr || !fresh) return { error: readErr || new Error('아이디어를 찾을 수 없어요') };
+      const parsed = parseOpinion(fresh);
+      mutate(parsed);
+      const content = serializeOpinion(parsed);
+      const { error } = await sb.from('opinions').update({ content }).eq('id', opId);
+      if (!error) {
+        const local = state.opinions.find(o => o.id === opId);
+        if (local) local.content = content;
+      }
+      return { error };
+    }
+
+    async function toggleVoteFresh(opId, me) {
+      const { data: fresh, error: readErr } = await sb.from('opinions').select('votes').eq('id', opId).single();
+      if (readErr || !fresh) return { error: readErr || new Error('아이디어를 찾을 수 없어요') };
+      const votes = Array.isArray(fresh.votes) ? [...fresh.votes] : [];
+      const idx = votes.indexOf(me);
+      if (idx > -1) votes.splice(idx, 1); else votes.push(me);
+      const { error } = await sb.from('opinions').update({ votes }).eq('id', opId);
+      if (!error) {
+        const local = state.opinions.find(o => o.id === opId);
+        if (local) local.votes = votes;
+      }
+      return { error };
+    }
+
+    let pendingRender = false;
 
     function userIsEditing() {
       const root = document.getElementById('root');
