@@ -1243,14 +1243,19 @@
               const total = Math.max(1, Number(item.total_qty || 1));
               const rem = Number(item.remaining_qty || 0);
               const pct = Math.min(100, Math.round((rem / total) * 100));
-              const low = rem <= Math.ceil(total * 0.1);
+              const soldOut = rem === 0;
+              const low = !soldOut && rem <= Math.ceil(total * 0.1);
               return `
-                <div class="bg-white rounded-2xl border ${low ? 'border-rose-300' : 'border-slate-200'} p-4 shadow-sm space-y-3">
+                <div class="${soldOut ? 'bg-slate-50 border-slate-300' : low ? 'bg-white border-rose-300' : 'bg-white border-slate-200'} rounded-2xl border p-4 shadow-sm space-y-3">
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                       <div class="flex items-center gap-1.5 mb-1">
                         <span class="text-[11px] font-bold px-2 py-0.5 rounded-full t-soft t-text">${esc(item.item_type)}</span>
-                        ${low ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">⚠️ 소진임박</span>' : ''}
+                        ${soldOut
+                          ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-white">🚫 소진완료</span>'
+                          : low
+                            ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">⚠️ 소진임박</span>'
+                            : ''}
                       </div>
                       <h3 class="font-extrabold text-base text-slate-900 truncate">${esc(item.name)}</h3>
                       <p class="text-[11px] text-slate-500 truncate">담당: ${esc(item.assignee || '-')} ${item.note ? `· ${esc(item.note)}` : ''}</p>
@@ -1274,8 +1279,8 @@
                   </div>
 
                   <div class="grid grid-cols-3 gap-2">
-                    <button data-inv-id="${esc(item.id)}" data-delta="-5" class="btn-inv-cnt py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-sm active:scale-95">-5</button>
-                    <button data-inv-id="${esc(item.id)}" data-delta="-1" class="btn-inv-cnt py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-extrabold text-base active:scale-95">-1</button>
+                    <button data-inv-id="${esc(item.id)}" data-delta="-5" ${soldOut ? 'disabled' : ''} class="btn-inv-cnt py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-sm active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">-5</button>
+                    <button data-inv-id="${esc(item.id)}" data-delta="-1" ${soldOut ? 'disabled' : ''} class="btn-inv-cnt py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-extrabold text-base active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">-1</button>
                     <button data-inv-id="${esc(item.id)}" data-delta="1" class="btn-inv-cnt py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-base active:scale-95">+1</button>
                   </div>
                 </div>
@@ -2154,10 +2159,25 @@
           btn.addEventListener('click', async () => {
             const item = state.inventory.find(i => i.id === btn.dataset.invId);
             if (!item) return;
-            const next = Math.max(0, Number(item.remaining_qty || 0) + Number(btn.dataset.delta));
+            const prev = Number(item.remaining_qty || 0);
+            const next = Math.max(0, prev + Number(btn.dataset.delta));
+            if (next === prev) return;
+
+            let nextStatus = item.status;
+            if (next === 0) nextStatus = '소진';
+            else if (prev === 0 && item.status === '소진') nextStatus = '현장배부중';
+
             item.remaining_qty = next;
+            item.status = nextStatus;
             render();
-            await sb.from('inventory_items').update({ remaining_qty: next }).eq('id', item.id);
+
+            const { error } = await sb
+              .from('inventory_items')
+              .update({ remaining_qty: next, status: nextStatus })
+              .eq('id', item.id);
+
+            if (error) showToast('재고 저장 실패: ' + error.message);
+            else if (next === 0 && prev > 0) showToast(`'${item.name}' 재고가 소진되었습니다.`);
           });
         });
 
