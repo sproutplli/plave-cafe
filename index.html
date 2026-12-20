@@ -483,9 +483,9 @@
       if (!projectId) return;
       const [pRes, tRes, oRes, iRes, eRes] = await Promise.all([
         sb.from('map_proposals').select('*').eq('project_id', projectId).order('is_master', { ascending: false }).order('created_at', { ascending: true }),
-        sb.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
+        sb.from('tasks').select('*').eq('project_id', projectId).order('created_at', { ascending: true }).order('id', { ascending: true }),
         sb.from('opinions').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
-        sb.from('inventory_items').select('*').eq('project_id', projectId).order('created_at', { ascending: true }),
+        sb.from('inventory_items').select('*').eq('project_id', projectId).order('created_at', { ascending: true }).order('id', { ascending: true }),
         sb.from('expenses').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
       ]);
 
