@@ -972,6 +972,7 @@
               <div class="absolute inset-0">
                 ${items.map(item => {
                   const cCnt = (item.comments || []).length;
+                  const pCnt = (item.photos || []).length;
                   const borderCls = item.cleanupDone
                     ? 'border-blue-500 bg-blue-50/95'
                     : item.setupDone
@@ -985,6 +986,7 @@
                     >
                       <span>${item.icon}</span>
                       <span class="hidden sm:inline-block max-w-[140px] truncate">${esc(item.label)}</span>
+                      ${pCnt > 0 ? `<span class="text-[10px] px-1 rounded-full bg-amber-50 text-amber-700">📷${pCnt}</span>` : ''}
                       ${cCnt > 0 ? `<span class="text-[10px] px-1 rounded-full t-soft t-text">💬${cCnt}</span>` : ''}
                       ${item.cleanupDone ? '<span class="text-[10px]">🧹</span>' : item.setupDone ? '<span class="text-[10px]">✅</span>' : ''}
                     </div>
@@ -1003,7 +1005,7 @@
             <div class="flex flex-wrap gap-1.5">
               ${items.map(item => `
                 <button data-open-stamp="${esc(item.id)}" class="btn-open-stamp px-2.5 py-1.5 rounded-lg bg-slate-50 active:bg-slate-200 border border-slate-200 text-[11px] font-bold text-slate-700">
-                  ${item.icon} ${esc(item.label)}
+                  ${item.icon} ${esc(item.label)}${(item.photos || []).length > 0 ? ` 📷${item.photos.length}` : ''}
                 </button>
               `).join('')}
             </div>
@@ -1717,6 +1719,7 @@
         e.preventDefault();
         const text = document.getElementById('sm-comment-inp').value.trim();
         if (!text) return;
+        syncFormFields();
         item.comments = Array.isArray(item.comments) ? item.comments : [];
         const now = new Date();
         const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -1736,7 +1739,7 @@
         state.mapSaveStatus = '';
       } else {
         state.mapSaveStatus = '저장됨 ✓';
-        setTimeout(() => { state.mapSaveStatus = ''; render(); }, 1500);
+        setTimeout(() => { state.mapSaveStatus = ''; renderSafe(); }, 1500);
       }
       render();
     }
@@ -2440,6 +2443,7 @@
       '#btn-del-prop': '이 제안안을 삭제할까요?',
       '#btn-adopt-master': '이 제안안으로 확정안을 덮어쓸까요?',
       '#btn-sm-delete': '이 스탬프를 삭제할까요? 핀 댓글도 함께 사라져요.',
+      '.btn-del-photo': '이 사진을 목록에서 삭제할까요?',
       '.btn-remove-staff': '이 운영진을 명단에서 삭제할까요?',
       '.btn-reject-staff': '이 입장 요청을 거절할까요?'
     };
