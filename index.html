@@ -122,6 +122,14 @@
       teardownEnd: '6:00 PM'
     };
 
+    const PHOTO_BUCKET = 'photos';
+    const MAX_PHOTOS = 4;
+    const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
+    const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+    const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp';
+    const photoUrlCache = {};
+
     // =========================================================================
     // 3. APPLICATION STATE
     // =========================================================================
@@ -182,7 +190,10 @@
               title: parsed.title || '',
               body: parsed.body || '',
               status: OPINION_STATUSES.includes(parsed.status) ? parsed.status : '논의중',
-              comments: Array.isArray(parsed.comments) ? parsed.comments : []
+              comments: Array.isArray(parsed.comments) ? parsed.comments : [],
+              photos: Array.isArray(parsed.photos)
+  ? parsed.photos.filter(p => p && p.id && p.path)
+  : []
             };
           }
         } catch (e) {}
@@ -191,17 +202,19 @@
         title: '',
         body: raw,
         status: '논의중',
-        comments: []
+        comments: [],
+        photos: []
       };
     }
 
-    function serializeOpinion({ title, body, status, comments }) {
+    function serializeOpinion({ title, body, status, comments, photos }) {
       return JSON.stringify({
         __v: 2,
         title: title || '',
         body: body || '',
         status: OPINION_STATUSES.includes(status) ? status : '논의중',
-        comments: Array.isArray(comments) ? comments : []
+        comments: Array.isArray(comments) ? comments : [],
+        photos: Array.isArray(photos) ? photos : []
       });
     }
 
@@ -238,7 +251,15 @@
       document.body.removeChild(ta);
     }
 
-    function openModal(html) {
+    let onModalClose = null;
+
+    function openModal(html, onClose = null) {
+      if (onModalClose) {
+        const prev = onModalClose;
+        onModalClose = null;
+        prev();
+      }
+      onModalClose = onClose;
       const bg = document.getElementById('modal-backdrop');
       const panel = document.getElementById('modal-panel');
       panel.innerHTML = html;
@@ -247,6 +268,11 @@
     }
 
     function closeModal() {
+      if (onModalClose) {
+        const fn = onModalClose;
+        onModalClose = null;
+        fn();
+      }
       const bg = document.getElementById('modal-backdrop');
       bg.classList.add('hidden');
       bg.classList.remove('flex');
@@ -426,22 +452,23 @@
           id: 'st-1', type: 'table', icon: '🪑', label: '테이블 1 (영수증/컵홀더)',
           x: 24, y: 26, note: '접이식 테이블 1 - 음료 영수증 확인 후 컵홀더 배부',
           setupDone: false, cleanupDone: false,
-          comments: [{ author: staffName, text: '입구에서 바로 보이는 메인 테이블입니다.', time: '기본' }]
+          comments: [{ author: staffName, text: '입구에서 바로 보이는 메인 테이블입니다.', time: '기본' }],
+          photos: []
         },
         {
           id: 'st-2', type: 'table', icon: '🪑', label: '테이블 2 (럭드/나눔존)',
           x: 43, y: 26, note: '접이식 테이블 2 - 럭키드로우 및 나눔 굿즈 배치',
-          setupDone: false, cleanupDone: false, comments: []
+          setupDone: false, cleanupDone: false, comments: [], photos: []
         },
         {
           id: 'st-3', type: 'poster', icon: '🖼️', label: '전면 유리 메인 포스터',
           x: 8, y: 28, note: '무손상 마스킹테이프 부착 (행사 후 제거)',
-          setupDone: false, cleanupDone: false, comments: []
+          setupDone: false, cleanupDone: false, comments: [], photos: []
         },
         {
           id: 'st-4', type: 'photozone', icon: '📸', label: '거울 벽면 포토존',
           x: 54, y: 28, note: 'WC 옆 거울 무손상 시트지 및 가랜드 장식',
-          setupDone: false, cleanupDone: false, comments: []
+          setupDone: false, cleanupDone: false, comments: [], photos: []
         }
       ];
 
@@ -472,7 +499,8 @@
             title: '전면 유리 포스터 & 거울 포토존 동선안',
             body: '전면 유리창에 메인 포스터를 붙이고 화장실 앞 거울 벽면을 포토존으로 꾸미면 동선이 깔끔할 것 같아요!',
             status: '논의중',
-            comments: []
+            comments: [],
+            photos: []
           }),
           votes: [state.currentStaff.email.toLowerCase()]
         })
@@ -995,7 +1023,7 @@
               </div>
             </div>
             <p class="text-[11px] text-slate-500 text-center mt-2">
-              👆 드래그로 위치를 옮기고, 탭하면 메모·세팅/철수 체크·핀 댓글을 열 수 있어요.
+              👆 드래그로 위치를 옮기고, 탭하면 사진 첨부·메모·세팅/철수 체크·핀 댓글을 열 수 있어요.
             </p>
           </div>
 
@@ -1175,15 +1203,42 @@
                         ${parsed.title ? `<h3 class="font-extrabold text-sm sm:text-base text-slate-900 leading-snug mb-1.5">${esc(parsed.title)}</h3>` : ''}
                         <p class="text-xs sm:text-sm text-slate-600 whitespace-pre-wrap leading-relaxed">${esc(parsed.body)}</p>
                       </div>
+
+                      <!-- Attached Photos -->
+                      ${parsed.photos.length > 0 ? `
+                        <div class="flex items-center gap-1.5 flex-wrap pt-1">
+                          ${parsed.photos.map(ph => `
+                            <div class="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                              <img data-photo-path="${esc(ph.path)}" class="btn-view-op-photo w-full h-full object-cover cursor-pointer" alt="" />
+                              <button type="button" data-op-photo-del="${esc(op.id)}" data-photo-id="${esc(ph.id)}" class="btn-del-op-photo absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/75 text-white text-[9px] font-bold flex items-center justify-center">✕</button>
+                            </div>
+                          `).join('')}
+                          ${parsed.photos.length < MAX_PHOTOS ? `
+                            <label class="w-16 h-16 rounded-xl border border-dashed border-slate-300 text-slate-400 hover:text-slate-600 text-[10px] font-bold flex flex-col items-center justify-center cursor-pointer active:scale-95">
+                              <span class="text-base leading-none">📷</span>
+                              <span>추가</span>
+                              <input type="file" accept="${PHOTO_ACCEPT}" multiple data-op-photo-add="${esc(op.id)}" class="inp-op-photo hidden" />
+                            </label>
+                          ` : ''}
+                        </div>
+                      ` : ''}
                     </div>
 
                     <div class="space-y-3">
-                      <!-- Author & Like Button -->
+                      <!-- Author, Quick Photo Add & Like Button -->
                       <div class="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
                         <span class="text-slate-500">작성자: <strong class="text-slate-800">${esc(op.author)}</strong></span>
-                        <button data-vote-op="${esc(op.id)}" class="btn-vote-op px-3 py-1.5 rounded-xl font-bold transition active:scale-95 ${voted ? 't-bg text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}">
-                          👍 좋아요 ${votes.length}
-                        </button>
+                        <div class="flex items-center gap-1.5">
+                          ${parsed.photos.length === 0 ? `
+                            <label class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold cursor-pointer active:scale-95">
+                              📷 사진
+                              <input type="file" accept="${PHOTO_ACCEPT}" multiple data-op-photo-add="${esc(op.id)}" class="inp-op-photo hidden" />
+                            </label>
+                          ` : ''}
+                          <button data-vote-op="${esc(op.id)}" class="btn-vote-op px-3 py-1.5 rounded-xl font-bold transition active:scale-95 ${voted ? 't-bg text-white shadow-sm' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'}">
+                            👍 좋아요 ${votes.length}
+                          </button>
+                        </div>
                       </div>
 
                       <!-- Inline Comments List -->
@@ -1259,7 +1314,7 @@
                             ? '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">⚠️ 소진임박</span>'
                             : ''}
                       </div>
-                      <h3 class="font-extrabold text-base text-slate-900 truncate">${esc(item.name)}</h3>
+                      <h3 class="font-extrabold text-base ${soldOut ? 'text-slate-500' : 'text-slate-900'} truncate">${esc(item.name)}</h3>
                       <p class="text-[11px] text-slate-500 truncate">담당: ${esc(item.assignee || '-')} ${item.note ? `· ${esc(item.note)}` : ''}</p>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
@@ -1273,10 +1328,10 @@
                   <div>
                     <div class="flex justify-between text-xs font-bold mb-1">
                       <span class="text-slate-500">남은 수량</span>
-                      <span class="${low ? 'text-rose-600' : 't-text'}">${rem} / ${total} (${pct}%)</span>
+                      <span class="${soldOut ? 'text-slate-500' : low ? 'text-rose-600' : 't-text'}">${rem} / ${total} (${pct}%)</span>
                     </div>
                     <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                      <div class="h-full ${low ? 'bg-rose-500' : 't-bg'} rounded-full transition-all" style="width:${pct}%"></div>
+                      <div class="h-full ${soldOut ? 'bg-slate-400' : low ? 'bg-rose-500' : 't-bg'} rounded-full transition-all" style="width:${pct}%"></div>
                     </div>
                   </div>
 
@@ -1292,7 +1347,7 @@
                         <label class="w-14 h-14 rounded-lg border border-dashed border-slate-300 text-slate-400 text-[10px] font-bold flex flex-col items-center justify-center cursor-pointer active:scale-95">
                           <span class="text-base leading-none">📷</span>
                           <span>추가</span>
-                          <input type="file" accept="image/*" multiple data-inv-photo-add="${esc(item.id)}" class="inp-inv-photo hidden" />
+                          <input type="file" accept="${PHOTO_ACCEPT}" multiple data-inv-photo-add="${esc(item.id)}" class="inp-inv-photo hidden" />
                         </label>
                       ` : ''}
                     </div>
@@ -1322,7 +1377,7 @@
       const approvedNames = state.staffList.filter(s => s.status === 'approved').map(s => s.name);
       const pSet = new Set(approvedNames);
       state.expenses.filter(e => e.entry_type === 'expense').forEach(e => pSet.add(e.paid_by));
-            const names = Array.from(pSet);
+      const names = Array.from(pSet);
       const n = Math.max(1, names.length);
       const perPerson = netCost / n;
       const paidMap = {};
@@ -1503,11 +1558,27 @@
     }
 
     // =========================================================================
-    // 8. STAMP DETAIL DRAWER
+    // 8. PHOTO HELPERS & STAMP DETAIL DRAWER
     // =========================================================================
-    const PHOTO_BUCKET = 'photos';
-    const MAX_PHOTOS = 4;
-    const photoUrlCache = {};
+    function validateImageFile(file) {
+      if (!file) {
+        throw new Error('사진 파일을 선택해주세요.');
+      }
+
+      const typeOk = file.type
+        ? ALLOWED_IMAGE_TYPES.includes(file.type.toLowerCase())
+        : ALLOWED_IMAGE_EXT.test(file.name || '');
+
+      if (!typeOk) {
+        throw new Error('JPG, PNG, WEBP 형식의 사진만 올릴 수 있어요.');
+      }
+
+      if (file.size > MAX_IMAGE_SIZE) {
+        throw new Error('사진 한 장의 용량은 10MB 이하여야 해요.');
+      }
+
+      return true;
+    }
 
     function compressImageToBlob(file, maxSize = 1200, quality = 0.8) {
       return new Promise((resolve, reject) => {
@@ -1540,14 +1611,41 @@
     }
 
     async function uploadPhoto(file, folder) {
+      validateImageFile(file);
+
       const blob = await compressImageToBlob(file);
       const id = 'ph-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       const path = `${state.activeProjectId}/${folder}/${id}.jpg`;
-      const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+
+      const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, {
+        contentType: 'image/jpeg',
+        upsert: false
+      });
       if (error) throw error;
+
       const now = new Date();
       const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       return { id, path, author: state.currentStaff.name, time };
+    }
+
+    async function cleanupUploadedPhotos(photos) {
+      const paths = (photos || [])
+        .map(photo => photo?.path)
+        .filter(Boolean);
+
+      if (!paths.length) return;
+
+      const { error } = await sb.storage
+        .from(PHOTO_BUCKET)
+        .remove(paths);
+
+      if (error) {
+        console.error('업로드 파일 정리 실패:', error);
+      }
+
+      paths.forEach(path => {
+        delete photoUrlCache[path];
+      });
     }
 
     async function loadPhotoUrls(root) {
@@ -1618,13 +1716,14 @@
               <span>철수 완료</span>
             </label>
           </div>
-                    <div class="pt-1">
+
+          <div class="pt-1">
             <div class="flex items-center justify-between mb-1.5">
               <label class="text-xs font-bold text-slate-500">📷 첨부 사진 (${photos.length}/${MAX_PHOTOS})</label>
               ${photos.length < MAX_PHOTOS ? `
                 <label class="px-2.5 py-1 rounded-lg t-soft t-text border t-border text-[11px] font-bold cursor-pointer active:scale-95">
                   + 사진 추가
-                  <input id="sm-photo-input" type="file" accept="image/*" multiple class="hidden" />
+                  <input id="sm-photo-input" type="file" accept="${PHOTO_ACCEPT}" multiple class="hidden" />
                 </label>
               ` : '<span class="text-[11px] text-slate-400">최대 4장 첨부됨</span>'}
             </div>
@@ -1687,20 +1786,30 @@
         if (!files.length) return;
         syncFormFields();
         const before = Array.isArray(item.photos) ? [...item.photos] : [];
-        item.photos = [...before];
-        const room = MAX_PHOTOS - item.photos.length;
+        const room = MAX_PHOTOS - before.length;
+        if (room <= 0) {
+          showToast(`스탬프당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+          e.target.value = '';
+          return;
+        }
         if (files.length > room) showToast(`스탬프당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
         showToast('사진 올리는 중...');
+        const added = [];
         try {
           for (const file of files.slice(0, room)) {
-            item.photos.push(await uploadPhoto(file, 'stamps'));
+            added.push(await uploadPhoto(file, 'stamps'));
           }
-          await saveMapProposalItems(prop, items);
+          item.photos = [...before, ...added];
+          const ok = await saveMapProposalItems(prop, items);
+          if (!ok) throw new Error('도면 저장에 실패했어요.');
           showToast('사진이 첨부되었습니다!');
           openStampModal(stampId);
         } catch (err) {
           item.photos = before;
+          await cleanupUploadedPhotos(added);
+          e.target.value = '';
           showToast('사진 올리기 실패: ' + err.message);
+          render();
         }
       });
 
@@ -1708,6 +1817,7 @@
         img.onclick = () => { if (img.src) openPhotoLightbox(img.src); };
       });
 
+      // 도면 스탬프 사진은 제안안/생카 복제 시 경로가 공유되므로 DB 목록에서만 제거합니다.
       document.querySelectorAll('.btn-del-photo').forEach(btn => {
         btn.onclick = async () => {
           syncFormFields();
@@ -1725,10 +1835,7 @@
 
       document.getElementById('form-stamp-edit').onsubmit = async (e) => {
         e.preventDefault();
-        item.label = document.getElementById('sm-label').value.trim();
-        item.note = document.getElementById('sm-note').value.trim();
-        item.setupDone = document.getElementById('sm-setup').checked;
-        item.cleanupDone = document.getElementById('sm-cleanup').checked;
+        syncFormFields();
         await saveMapProposalItems(prop, items);
         closeModal();
       };
@@ -1755,17 +1862,19 @@
       if (error) {
         showToast('도면 저장 실패: ' + error.message);
         state.mapSaveStatus = '';
-      } else {
-        state.mapSaveStatus = '저장됨 ✓';
-        setTimeout(() => { state.mapSaveStatus = ''; renderSafe(); }, 1500);
+        render();
+        return false;
       }
+      state.mapSaveStatus = '저장됨 ✓';
+      setTimeout(() => { state.mapSaveStatus = ''; renderSafe(); }, 1500);
       render();
+      return true;
     }
 
     // =========================================================================
     // 9. MASTER RENDER & EVENT BINDING
     // =========================================================================
-   async function updateOpinionFresh(opId, mutate) {
+    async function updateOpinionFresh(opId, mutate) {
       const { data: fresh, error: readErr } = await sb.from('opinions').select('*').eq('id', opId).single();
       if (readErr || !fresh) return { error: readErr || new Error('아이디어를 찾을 수 없어요') };
       const parsed = parseOpinion(fresh);
@@ -1789,6 +1898,19 @@
       if (!error) {
         const local = state.opinions.find(o => o.id === opId);
         if (local) local.votes = votes;
+      }
+      return { error };
+    }
+
+    async function updateInventoryPhotosFresh(invId, mutate) {
+      const { data: fresh, error: readErr } = await sb.from('inventory_items').select('photos').eq('id', invId).single();
+      if (readErr || !fresh) return { error: readErr || new Error('재고 항목을 찾을 수 없어요') };
+      const photos = Array.isArray(fresh.photos) ? [...fresh.photos] : [];
+      const next = mutate(photos);
+      const { error } = await sb.from('inventory_items').update({ photos: next }).eq('id', invId);
+      if (!error) {
+        const local = state.inventory.find(i => i.id === invId);
+        if (local) local.photos = next;
       }
       return { error };
     }
@@ -2087,7 +2209,7 @@
               type: st.type, icon: st.icon, label: st.label,
               x: 28 + Math.round(Math.random() * 14),
               y: 26 + Math.round(Math.random() * 14),
-              note: '', setupDone: false, cleanupDone: false, comments: []
+              note: '', setupDone: false, cleanupDone: false, comments: [], photos: []
             });
             await saveMapProposalItems(prop, items);
           });
@@ -2170,6 +2292,8 @@
             });
           });
         } else {
+          loadPhotoUrls(document.getElementById('root'));
+
           // Category filter pills
           document.querySelectorAll('.btn-op-filter').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -2178,9 +2302,114 @@
             });
           });
 
-          // Open new idea modal
+          // View opinion photo in lightbox
+          document.querySelectorAll('.btn-view-op-photo').forEach(img => {
+            img.addEventListener('click', () => { if (img.src) openPhotoLightbox(img.src); });
+          });
+
+          // Add photos directly to existing opinion card (with rollback & concurrent overflow cleanup)
+          document.querySelectorAll('.inp-op-photo').forEach(inp => {
+            inp.addEventListener('change', async (e) => {
+              const op = state.opinions.find(o => o.id === inp.dataset.opPhotoAdd);
+              const files = Array.from(e.target.files || []);
+              if (!op || !files.length) return;
+
+              const currentPhotos = parseOpinion(op).photos;
+              const room = MAX_PHOTOS - currentPhotos.length;
+              if (room <= 0) {
+                showToast(`아이디어당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+                e.target.value = '';
+                return;
+              }
+              if (files.length > room) showToast(`아이디어당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+              showToast('사진 올리는 중...');
+
+              const added = [];
+              try {
+                for (const file of files.slice(0, room)) {
+                  added.push(await uploadPhoto(file, 'opinions'));
+                }
+
+                let keptCount = 0;
+                let dropped = [];
+                const { error } = await updateOpinionFresh(op.id, (p) => {
+                  const existing = Array.isArray(p.photos) ? p.photos : [];
+                  const available = Math.max(0, MAX_PHOTOS - existing.length);
+                  const kept = added.slice(0, available);
+                  dropped = added.slice(available);
+                  keptCount = kept.length;
+                  p.photos = [...existing, ...kept];
+                });
+
+                if (error) throw error;
+
+                if (dropped.length) {
+                  await cleanupUploadedPhotos(dropped);
+                }
+
+                render();
+                if (keptCount === 0) {
+                  showToast(`이미 최대 ${MAX_PHOTOS}장이 첨부되어 추가할 수 없어요.`);
+                } else if (dropped.length > 0) {
+                  showToast(`${keptCount}장만 첨부되었어요. (최대 ${MAX_PHOTOS}장)`);
+                } else {
+                  showToast('사진이 첨부되었습니다!');
+                }
+              } catch (err) {
+                await cleanupUploadedPhotos(added);
+                e.target.value = '';
+                showToast('사진 올리기 실패: ' + err.message);
+              }
+            });
+          });
+
+          // Delete photo from opinion card and Storage
+          document.querySelectorAll('.btn-del-op-photo').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const opId = btn.dataset.opPhotoDel;
+              const photoId = btn.dataset.photoId;
+              let photoToDelete = null;
+
+              const { error } = await updateOpinionFresh(opId, (p) => {
+                photoToDelete = (p.photos || []).find(ph => ph.id === photoId);
+                p.photos = (p.photos || []).filter(ph => ph.id !== photoId);
+              });
+
+              if (error) {
+                showToast('사진 삭제 실패: ' + error.message);
+                return;
+              }
+
+              if (photoToDelete?.path) {
+                const { error: storageError } = await sb.storage
+                  .from(PHOTO_BUCKET)
+                  .remove([photoToDelete.path]);
+
+                if (storageError) {
+                  console.error('Storage 사진 삭제 실패:', storageError);
+                  showToast('목록에서는 삭제했지만 저장된 사진 파일 삭제에 실패했어요.');
+                } else {
+                  delete photoUrlCache[photoToDelete.path];
+                  showToast('사진이 삭제되었습니다.');
+                }
+              } else {
+                showToast('사진이 삭제되었습니다.');
+              }
+
+              render();
+            });
+          });
+
+          // Open new idea modal (with optional photo attachment)
           document.getElementById('btn-open-new-opinion')?.addEventListener('click', () => {
             const defaultCat = state.opinionFilter !== '전체' ? state.opinionFilter : OPINION_CATS[0];
+            let draftPhotos = [];
+
+            const cleanupDrafts = () => {
+              draftPhotos.forEach(d => URL.revokeObjectURL(d.url));
+              draftPhotos = [];
+            };
+
             openModal(`
               <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
                 <h3 class="text-base font-extrabold text-slate-900">💡 새 아이디어 작성</h3>
@@ -2209,12 +2438,72 @@
                   <label class="block text-xs font-bold text-slate-500 mb-1">상세 내용</label>
                   <textarea id="op-new-body" rows="4" required placeholder="아이디어에 대한 구체적인 설명을 남겨주세요!" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm t-ring"></textarea>
                 </div>
+                <div>
+                  <div class="flex items-center justify-between mb-1.5">
+                    <label id="op-new-photo-label" class="text-xs font-bold text-slate-500">📷 참고 사진 (0/${MAX_PHOTOS})</label>
+                    <label id="op-new-photo-btn" class="px-2.5 py-1 rounded-lg t-soft t-text border t-border text-[11px] font-bold cursor-pointer active:scale-95">
+                      + 사진 추가
+                      <input id="op-new-photo-inp" type="file" accept="${PHOTO_ACCEPT}" multiple class="hidden" />
+                    </label>
+                  </div>
+                  <div id="op-new-photo-preview" class="flex items-center gap-2 flex-wrap"></div>
+                </div>
                 <div class="flex justify-end gap-2 pt-2">
                   <button type="button" id="btn-op-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">취소</button>
-                  <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold shadow-sm">아이디어 등록</button>
+                  <button id="btn-op-submit" type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold shadow-sm">아이디어 등록</button>
                 </div>
               </form>
-            `);
+            `, cleanupDrafts);
+
+            const renderDraftPreview = () => {
+              const lbl = document.getElementById('op-new-photo-label');
+              const addBtn = document.getElementById('op-new-photo-btn');
+              const wrap = document.getElementById('op-new-photo-preview');
+              if (lbl) lbl.textContent = `📷 참고 사진 (${draftPhotos.length}/${MAX_PHOTOS})`;
+              if (addBtn) addBtn.classList.toggle('hidden', draftPhotos.length >= MAX_PHOTOS);
+              if (!wrap) return;
+              wrap.innerHTML = draftPhotos.map((d, idx) => `
+                <div class="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                  <img src="${d.url}" class="w-full h-full object-cover" alt="" />
+                  <button type="button" data-draft-idx="${idx}" class="btn-rm-draft absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/75 text-white text-[9px] font-bold flex items-center justify-center">✕</button>
+                </div>
+              `).join('');
+              wrap.querySelectorAll('.btn-rm-draft').forEach(rmBtn => {
+                rmBtn.onclick = () => {
+                  const idx = Number(rmBtn.dataset.draftIdx);
+                  const [removed] = draftPhotos.splice(idx, 1);
+                  if (removed) URL.revokeObjectURL(removed.url);
+                  renderDraftPreview();
+                };
+              });
+            };
+
+            document.getElementById('op-new-photo-inp')?.addEventListener('change', (e) => {
+              const files = Array.from(e.target.files || []);
+              const room = MAX_PHOTOS - draftPhotos.length;
+              const errors = [];
+              let addedCount = 0;
+
+              for (const file of files) {
+                if (addedCount >= room) break;
+                try {
+                  validateImageFile(file);
+                  draftPhotos.push({ file, url: URL.createObjectURL(file) });
+                  addedCount++;
+                } catch (err) {
+                  errors.push(err.message);
+                }
+              }
+
+              if (errors.length) {
+                showToast(errors[0]);
+              } else if (files.length > room) {
+                showToast(`아이디어당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+              }
+
+              e.target.value = '';
+              renderDraftPreview();
+            });
 
             document.getElementById('btn-op-close').onclick = closeModal;
             document.getElementById('btn-op-cancel').onclick = closeModal;
@@ -2226,21 +2515,38 @@
               const body = document.getElementById('op-new-body').value.trim();
               if (!title || !body) return;
 
-              const { error } = await sb.from('opinions').insert({
-                project_id: proj.id,
-                author: state.currentStaff.name,
-                category,
-                content: serializeOpinion({ title, body, status, comments: [] }),
-                votes: [state.currentStaff.email.toLowerCase()]
-              });
-              if (error) {
-                showToast('등록 실패: ' + error.message);
-                return;
+              const submitBtn = document.getElementById('btn-op-submit');
+              if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = draftPhotos.length ? '사진 올리는 중...' : '등록 중...';
               }
-              closeModal();
-              await loadProjectChildren(proj.id);
-              render();
-              showToast('새 아이디어가 등록되었습니다!');
+
+              const uploaded = [];
+              try {
+                for (const d of draftPhotos) {
+                  uploaded.push(await uploadPhoto(d.file, 'opinions'));
+                }
+                const { error } = await sb.from('opinions').insert({
+                  project_id: proj.id,
+                  author: state.currentStaff.name,
+                  category,
+                  content: serializeOpinion({ title, body, status, comments: [], photos: uploaded }),
+                  votes: [state.currentStaff.email.toLowerCase()]
+                });
+                if (error) throw error;
+
+                closeModal();
+                await loadProjectChildren(proj.id);
+                render();
+                showToast('새 아이디어가 등록되었습니다!');
+              } catch (err) {
+                await cleanupUploadedPhotos(uploaded);
+                if (submitBtn) {
+                  submitBtn.disabled = false;
+                  submitBtn.textContent = '아이디어 등록';
+                }
+                showToast('등록 실패: ' + err.message);
+              }
             };
           });
 
@@ -2249,7 +2555,6 @@
             btn.addEventListener('click', async () => {
               const op = state.opinions.find(o => o.id === btn.dataset.opId);
               if (!op) return;
-              const parsed = parseOpinion(op);
               let nextStatus = '';
               const { error } = await updateOpinionFresh(op.id, (p) => {
                 const nextIdx = (OPINION_STATUSES.indexOf(p.status) + 1) % OPINION_STATUSES.length;
@@ -2283,7 +2588,6 @@
               const input = form.querySelector('.inp-op-comment');
               const text = input?.value.trim();
               if (!text) return;
-              const parsed = parseOpinion(op);
               const now = new Date();
               const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
               const { error } = await updateOpinionFresh(op.id, (p) => {
@@ -2294,12 +2598,24 @@
             });
           });
 
-          // Delete idea
+          // Delete idea (also cleans up attached photos in Storage)
           document.querySelectorAll('.btn-del-op').forEach(btn => {
             btn.addEventListener('click', async () => {
-              await sb.from('opinions').delete().eq('id', btn.dataset.delOp);
+              const opId = btn.dataset.delOp;
+              const { data: fresh } = await sb.from('opinions').select('content').eq('id', opId).single();
+              const photos = fresh
+                ? parseOpinion(fresh).photos
+                : parseOpinion(state.opinions.find(o => o.id === opId)).photos;
+
+              const { error } = await sb.from('opinions').delete().eq('id', opId);
+              if (error) { showToast('삭제 실패: ' + error.message); return; }
+
+              if (photos.length) {
+                await cleanupUploadedPhotos(photos);
+              }
               await loadProjectChildren(proj.id);
               render();
+              showToast('아이디어가 삭제되었습니다.');
             });
           });
         }
@@ -2318,22 +2634,50 @@
             const item = state.inventory.find(i => i.id === inp.dataset.invPhotoAdd);
             const files = Array.from(e.target.files || []);
             if (!item || !files.length) return;
-            const before = Array.isArray(item.photos) ? [...item.photos] : [];
-            const room = MAX_PHOTOS - before.length;
+
+            const currentPhotos = Array.isArray(item.photos) ? item.photos : [];
+            const room = MAX_PHOTOS - currentPhotos.length;
+            if (room <= 0) {
+              showToast(`항목당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
+              e.target.value = '';
+              return;
+            }
             if (files.length > room) showToast(`항목당 최대 ${MAX_PHOTOS}장까지 올릴 수 있어요.`);
             showToast('사진 올리는 중...');
+
+            const added = [];
             try {
-              const added = [];
               for (const file of files.slice(0, room)) {
                 added.push(await uploadPhoto(file, 'inventory'));
               }
-              const next = [...before, ...added];
-              const { error } = await sb.from('inventory_items').update({ photos: next }).eq('id', item.id);
+
+              let keptCount = 0;
+              let dropped = [];
+              const { error } = await updateInventoryPhotosFresh(item.id, (existing) => {
+                const available = Math.max(0, MAX_PHOTOS - existing.length);
+                const kept = added.slice(0, available);
+                dropped = added.slice(available);
+                keptCount = kept.length;
+                return [...existing, ...kept];
+              });
+
               if (error) throw error;
-              item.photos = next;
+
+              if (dropped.length) {
+                await cleanupUploadedPhotos(dropped);
+              }
+
               render();
-              showToast('사진이 첨부되었습니다!');
+              if (keptCount === 0) {
+                showToast(`이미 최대 ${MAX_PHOTOS}장이 첨부되어 추가할 수 없어요.`);
+              } else if (dropped.length > 0) {
+                showToast(`${keptCount}장만 첨부되었어요. (최대 ${MAX_PHOTOS}장)`);
+              } else {
+                showToast('사진이 첨부되었습니다!');
+              }
             } catch (err) {
+              await cleanupUploadedPhotos(added);
+              e.target.value = '';
               showToast('사진 올리기 실패: ' + err.message);
             }
           });
@@ -2341,15 +2685,40 @@
 
         document.querySelectorAll('.btn-del-inv-photo').forEach(btn => {
           btn.addEventListener('click', async () => {
-            const item = state.inventory.find(i => i.id === btn.dataset.invPhotoDel);
-            if (!item) return;
-            const next = (item.photos || []).filter(p => p.id !== btn.dataset.photoId);
-            const { error } = await sb.from('inventory_items').update({ photos: next }).eq('id', item.id);
-            if (error) { showToast('사진 삭제 실패: ' + error.message); return; }
-            item.photos = next;
+            const invId = btn.dataset.invPhotoDel;
+            const photoId = btn.dataset.photoId;
+            let photoToDelete = null;
+
+            const { error } = await updateInventoryPhotosFresh(invId, (photos) => {
+              photoToDelete = photos.find(ph => ph.id === photoId);
+              return photos.filter(ph => ph.id !== photoId);
+            });
+
+            if (error) {
+              showToast('사진 삭제 실패: ' + error.message);
+              return;
+            }
+
+            if (photoToDelete?.path) {
+              const { error: storageError } = await sb.storage
+                .from(PHOTO_BUCKET)
+                .remove([photoToDelete.path]);
+
+              if (storageError) {
+                console.error('Storage 사진 삭제 실패:', storageError);
+                showToast('목록에서는 삭제했지만 저장된 사진 파일 삭제에 실패했어요.');
+              } else {
+                delete photoUrlCache[photoToDelete.path];
+                showToast('사진이 삭제되었습니다.');
+              }
+            } else {
+              showToast('사진이 삭제되었습니다.');
+            }
+
             render();
           });
         });
+
         document.getElementById('form-add-inv')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const qty = Math.max(1, Number(document.getElementById('inv-qty').value));
@@ -2395,15 +2764,31 @@
 
         document.querySelectorAll('.sel-inv-status').forEach(sel => {
           sel.addEventListener('change', async () => {
-            await sb.from('inventory_items').update({ status: sel.value }).eq('id', sel.dataset.invStatus);
-            showToast('상태가 변경되었습니다.');
+            const item = state.inventory.find(i => i.id === sel.dataset.invStatus);
+            if (item) item.status = sel.value;
+            const { error } = await sb.from('inventory_items').update({ status: sel.value }).eq('id', sel.dataset.invStatus);
+            if (error) showToast('상태 변경 실패: ' + error.message);
+            else showToast('상태가 변경되었습니다.');
           });
         });
 
         document.querySelectorAll('.btn-del-inv').forEach(btn => {
           btn.addEventListener('click', async () => {
-            await sb.from('inventory_items').delete().eq('id', btn.dataset.delInv);
-            await loadProjectChildren(proj.id); render();
+            const invId = btn.dataset.delInv;
+            const { data: fresh } = await sb.from('inventory_items').select('photos').eq('id', invId).single();
+            const photos = Array.isArray(fresh?.photos)
+              ? fresh.photos
+              : (state.inventory.find(i => i.id === invId)?.photos || []);
+
+            const { error } = await sb.from('inventory_items').delete().eq('id', invId);
+            if (error) { showToast('삭제 실패: ' + error.message); return; }
+
+            if (photos.length) {
+              await cleanupUploadedPhotos(photos);
+            }
+            await loadProjectChildren(proj.id);
+            render();
+            showToast('재고 항목이 삭제되었습니다.');
           });
         });
       }
@@ -2498,9 +2883,10 @@
     // =========================================================================
     const DELETE_GUARDS = {
       '.btn-del-task': '이 일정을 삭제할까요?',
-      '.btn-del-op': '이 아이디어를 삭제할까요? 댓글도 함께 사라져요.',
-      '.btn-del-inv': '이 재고 항목을 삭제할까요?',
-      '.btn-del-inv-photo': '이 사진을 목록에서 삭제할까요?',
+      '.btn-del-op': '이 아이디어를 삭제할까요? 사진과 댓글도 함께 사라져요.',
+      '.btn-del-op-photo': '이 사진을 삭제할까요?',
+      '.btn-del-inv': '이 재고 항목을 삭제할까요? 첨부된 사진도 함께 사라져요.',
+      '.btn-del-inv-photo': '이 사진을 삭제할까요?',
       '.btn-del-exp': '이 정산 내역을 삭제할까요?',
       '#btn-del-prop': '이 제안안을 삭제할까요?',
       '#btn-adopt-master': '이 제안안으로 확정안을 덮어쓸까요?',
