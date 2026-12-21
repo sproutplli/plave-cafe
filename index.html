@@ -130,6 +130,9 @@
     const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp';
     const photoUrlCache = {};
 
+    const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const WEEKDAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
     // =========================================================================
     // 3. APPLICATION STATE
     // =========================================================================
@@ -173,6 +176,62 @@
       }[s]));
     }
 
+    function parseLocalDate(isoStr) {
+      if (!ISO_DATE_RE.test(isoStr || '')) return null;
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+      return dt;
+    }
+
+    function getTaskDueInfo(dDayVal) {
+      const raw = String(dDayVal || '').trim();
+      const due = parseLocalDate(raw);
+      if (!due) {
+        return {
+          isDate: false,
+          iso: '',
+          ddayText: raw || '일정',
+          dateText: '',
+          diffDays: null
+        };
+      }
+
+      const now = new Date();
+      const dueUtc = Date.UTC(due.getFullYear(), due.getMonth(), due.getDate());
+      const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      const diffDays = Math.round((dueUtc - todayUtc) / 86400000);
+
+      let ddayText = 'D-Day';
+      if (diffDays > 0) ddayText = `D-${diffDays}`;
+      else if (diffDays < 0) ddayText = `D+${Math.abs(diffDays)}`;
+
+      const yy = String(due.getFullYear()).slice(2);
+      const mm = due.getMonth() + 1;
+      const dd = due.getDate();
+      const dow = WEEKDAYS_KO[due.getDay()];
+      const dateText = due.getFullYear() === now.getFullYear()
+        ? `${mm}/${dd}(${dow})`
+        : `${yy}.${mm}.${dd}(${dow})`;
+
+      return {
+        isDate: true,
+        iso: raw,
+        ddayText,
+        dateText,
+        diffDays
+      };
+    }
+
+    function getTaskDdayBadgeClass(info, done) {
+      if (done) return 'bg-slate-100 text-slate-400';
+      if (!info.isDate) return 't-soft t-text';
+      if (info.diffDays < 0) return 'bg-rose-100 text-rose-700';
+      if (info.diffDays === 0) return 'bg-rose-500 text-white';
+      if (info.diffDays <= 3) return 'bg-amber-100 text-amber-800';
+      return 't-soft t-text';
+    }
+
     function normalizeOpinionCat(cat) {
       if (cat === '데코') return '데코/배치';
       if (cat === '이벤트') return '럭키드로우/이벤트';
@@ -192,8 +251,8 @@
               status: OPINION_STATUSES.includes(parsed.status) ? parsed.status : '논의중',
               comments: Array.isArray(parsed.comments) ? parsed.comments : [],
               photos: Array.isArray(parsed.photos)
-  ? parsed.photos.filter(p => p && p.id && p.path)
-  : []
+                ? parsed.photos.filter(p => p && p.id && p.path)
+                : []
             };
           }
         } catch (e) {}
@@ -481,10 +540,10 @@
           items: starterItems
         }),
         sb.from('tasks').insert([
-          { project_id: proj.id, d_day: 'D-14', category: '발주', title: '특전(컵홀더·포토카드) 디자인 확정 및 발주', assignee: staffName, done: false },
-          { project_id: proj.id, d_day: 'D-7',  category: '일반', title: '럭키드로우 구성 및 당일 운영진 교대 시간표 확정', assignee: '운영진', done: false },
-          { project_id: proj.id, d_day: 'D-3',  category: '미디어', title: 'Spotify 플레이리스트 & 가로형(Horizontal) 영상 1개 이메일 제출', assignee: staffName, done: false },
-          { project_id: proj.id, d_day: 'D-Day', category: '현장', title: '주말 10AM(평일 11AM) 세팅 시작 → 5PM 종료 → 6PM 완전 철수', assignee: '전체', done: false }
+          { project_id: proj.id, d_day: '2027-01-27', category: '발주', title: '특전(컵홀더·포토카드) 디자인 확정 및 발주', assignee: staffName, done: false },
+          { project_id: proj.id, d_day: '2027-02-03', category: '일반', title: '럭키드로우 구성 및 당일 운영진 교대 시간표 확정', assignee: '운영진', done: false },
+          { project_id: proj.id, d_day: '2027-02-07', category: '미디어', title: 'Spotify 플레이리스트 & 가로형(Horizontal) 영상 1개 이메일 제출', assignee: staffName, done: false },
+          { project_id: proj.id, d_day: '2027-02-10', category: '현장', title: '주말 10AM(평일 11AM) 세팅 시작 → 5PM 종료 → 6PM 완전 철수', assignee: '전체', done: false }
         ]),
         sb.from('inventory_items').insert([
           { project_id: proj.id, name: '컵홀더', item_type: '특전', total_qty: 100, remaining_qty: 100, status: '준비중', assignee: staffName, note: '음료 영수증 확인 후 배부' },
@@ -1080,11 +1139,20 @@
       const total = state.tasks.length;
       const done = state.tasks.filter(t => t.done).length;
       const pct = total ? Math.round((done / total) * 100) : 0;
-      const filtered = state.tasks.filter(t => {
-        if (state.taskFilter === 'todo') return !t.done;
-        if (state.taskFilter === 'done') return t.done;
-        return true;
-      });
+      const filtered = state.tasks
+        .filter(t => {
+          if (state.taskFilter === 'todo') return !t.done;
+          if (state.taskFilter === 'done') return t.done;
+          return true;
+        })
+        .sort((a, b) => {
+          const ai = getTaskDueInfo(a.d_day);
+          const bi = getTaskDueInfo(b.d_day);
+          if (ai.isDate && bi.isDate) return ai.iso.localeCompare(bi.iso);
+          if (ai.isDate) return -1;
+          if (bi.isDate) return 1;
+          return 0;
+        });
 
       return `
         <div class="space-y-3.5">
@@ -1098,14 +1166,21 @@
             </div>
           </div>
 
-          <form id="form-add-task" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm grid grid-cols-2 sm:grid-cols-12 gap-2">
-            <input id="tk-dday" type="text" required placeholder="D-Day (예: D-3)" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
-            <select id="tk-cat" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs t-ring">
-              ${TASK_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}
-            </select>
-            <input id="tk-title" type="text" required placeholder="할 일 입력" class="col-span-2 sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
-            <input id="tk-assignee" type="text" value="${esc(state.currentStaff.name)}" placeholder="담당자" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
-            <button type="submit" class="col-span-1 sm:col-span-2 t-bg text-white rounded-xl py-2 text-xs font-bold">+ 추가</button>
+          <form id="form-add-task" class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2">
+            <div class="grid grid-cols-2 sm:grid-cols-12 gap-2">
+              <div class="col-span-2 sm:col-span-4 flex items-center gap-1.5">
+                <input id="tk-dday" type="date" required aria-label="마감 날짜" class="flex-1 min-w-0 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold t-ring" />
+                <span id="tk-dday-preview" class="px-2 py-1.5 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-extrabold whitespace-nowrap shrink-0">마감일 선택</span>
+              </div>
+              <select id="tk-cat" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-2 py-2 text-xs t-ring">
+                ${TASK_CATS.map(c => `<option value="${c}">${c}</option>`).join('')}
+              </select>
+              <input id="tk-assignee" type="text" value="${esc(state.currentStaff.name)}" placeholder="담당자" class="col-span-1 sm:col-span-2 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+              <input id="tk-title" type="text" required placeholder="할 일 입력 (예: 컵홀더 발주 마감)" class="col-span-2 sm:col-span-4 border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+            </div>
+            <div class="flex justify-end">
+              <button type="submit" class="w-full sm:w-auto px-5 t-bg text-white rounded-xl py-2 text-xs font-bold active:scale-95">+ 일정 추가</button>
+            </div>
           </form>
 
           <div class="flex items-center gap-1.5">
@@ -1115,22 +1190,30 @@
           </div>
 
           <div class="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-sm overflow-hidden">
-            ${filtered.length === 0 ? '<div class="p-8 text-center text-xs text-slate-400">표시할 일정이 없습니다.</div>' : filtered.map(t => `
-              <div class="p-3.5 flex items-start justify-between gap-2.5">
-                <label class="flex items-start gap-2.5 flex-1 cursor-pointer">
-                  <input type="checkbox" data-task-id="${esc(t.id)}" class="chk-task w-5 h-5 mt-0.5 rounded accent-violet-600 shrink-0" ${t.done ? 'checked' : ''} />
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="text-[11px] font-bold px-2 py-0.5 rounded-md t-soft t-text">${esc(t.d_day)}</span>
-                      <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">${esc(t.category)}</span>
-                      <span class="text-sm font-semibold ${t.done ? 'line-through text-slate-400' : 'text-slate-900'}">${esc(t.title)}</span>
+            ${filtered.length === 0 ? '<div class="p-8 text-center text-xs text-slate-400">표시할 일정이 없습니다.</div>' : filtered.map(t => {
+              const dueInfo = getTaskDueInfo(t.d_day);
+              const ddayCls = getTaskDdayBadgeClass(dueInfo, t.done);
+              return `
+                <div class="p-3.5 flex items-start justify-between gap-2.5">
+                  <label class="flex items-start gap-2.5 flex-1 cursor-pointer min-w-0">
+                    <input type="checkbox" data-task-id="${esc(t.id)}" class="chk-task w-5 h-5 mt-0.5 rounded accent-violet-600 shrink-0" ${t.done ? 'checked' : ''} />
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md ${ddayCls}">${esc(dueInfo.ddayText)}</span>
+                        ${dueInfo.isDate ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 ${t.done ? 'text-slate-400' : 'text-slate-600'}">📅 ${esc(dueInfo.dateText)}</span>` : ''}
+                        <span class="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">${esc(t.category)}</span>
+                        <span class="text-sm font-semibold ${t.done ? 'line-through text-slate-400' : 'text-slate-900'}">${esc(t.title)}</span>
+                      </div>
+                      <div class="text-[11px] text-slate-500 mt-1">담당: ${esc(t.assignee || '미정')}</div>
                     </div>
-                    <div class="text-[11px] text-slate-500 mt-0.5">담당: ${esc(t.assignee || '미정')}</div>
+                  </label>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button data-edit-task="${esc(t.id)}" class="btn-edit-task text-xs text-slate-400 hover:text-slate-700 px-1.5 py-1 font-semibold">수정</button>
+                    <button data-del-task="${esc(t.id)}" class="btn-del-task text-xs text-slate-400 hover:text-rose-600 px-1.5 py-1">삭제</button>
                   </div>
-                </label>
-                <button data-del-task="${esc(t.id)}" class="btn-del-task text-xs text-slate-400 hover:text-rose-600 px-1.5 py-1">삭제</button>
-              </div>
-            `).join('')}
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
       `;
@@ -2020,7 +2103,7 @@
       document.getElementById('btn-clone-proj')?.addEventListener('click', () => {
         openModal(`
           <h3 class="text-lg font-extrabold text-slate-900 mb-1.5">✨ 새 멤버 생카 만들기 / 복제</h3>
-          <p class="text-xs text-slate-500 mb-4">현재 카페 규정, 확정안 도면, 타임라인을 그대로 복제해 새 생카를 시작합니다.</p>
+          <p class="text-xs text-slate-500 mb-4">현재 카페 규정, 확정안 도면, 타임라인(새 행사일 기준으로 날짜 자동 이동)을 그대로 복제해 새 생카를 시작합니다.</p>
           <form id="form-clone" class="space-y-3">
             <div>
               <label class="block text-xs font-bold text-slate-600 mb-1">멤버 선택</label>
@@ -2033,8 +2116,8 @@
               <input id="cl-title" type="text" required placeholder="예: 2027 예준 생카 💙" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring" />
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-600 mb-1">행사 날짜 (선택)</label>
-              <input id="cl-date" type="date" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring" />
+              <label class="block text-xs font-bold text-slate-600 mb-1">행사 날짜 (필수 · 타임라인 자동 이동 기준)</label>
+              <input id="cl-date" type="date" required class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm t-ring" />
             </div>
             <div class="flex justify-end gap-2 pt-2">
               <button type="button" id="cl-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">취소</button>
@@ -2054,7 +2137,7 @@
             member_name: memberName,
             title,
             theme_color: meta.color,
-            event_date: eventDate,
+            event_date: eventDate || null,
             cafe_name: proj?.cafe_name || 'Xing Fu Tang (Koreatown NY)',
             min_drinks_goal: proj?.min_drinks_goal || 30,
             min_sales_goal: proj?.min_sales_goal || 250,
@@ -2065,9 +2148,24 @@
           if (error || !newProj) { showToast('생성 실패: ' + (error?.message || '')); return; }
 
           const masterMap = state.proposals.find(p => p.is_master) || state.proposals[0];
+          const oldEvent = parseLocalDate(proj?.event_date || '');
+          const newEvent = parseLocalDate(eventDate);
+          const toUtc = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+          const shiftDate = (iso) => {
+            const d = parseLocalDate(iso);
+            if (!d || !oldEvent || !newEvent) return iso;
+            const offsetDays = Math.round((toUtc(d) - toUtc(oldEvent)) / 86400000);
+            const nd = new Date(newEvent.getFullYear(), newEvent.getMonth(), newEvent.getDate() + offsetDays);
+            return `${nd.getFullYear()}-${String(nd.getMonth() + 1).padStart(2, '0')}-${String(nd.getDate()).padStart(2, '0')}`;
+          };
+
           const clonedTasks = state.tasks.map(t => ({
-            project_id: newProj.id, d_day: t.d_day, title: t.title,
-            assignee: t.assignee, category: t.category, done: false
+            project_id: newProj.id,
+            d_day: shiftDate(t.d_day),
+            title: t.title,
+            assignee: t.assignee,
+            category: t.category,
+            done: false
           }));
 
           await Promise.all([
@@ -2265,23 +2363,119 @@
             btn.addEventListener('click', () => { state.taskFilter = btn.dataset.tkFilter; render(); });
           });
 
+          const tkDateInp = document.getElementById('tk-dday');
+          const tkDatePreview = document.getElementById('tk-dday-preview');
+          const syncDatePreview = (inputEl, badgeEl) => {
+            if (!inputEl || !badgeEl) return;
+            const info = getTaskDueInfo(inputEl.value);
+            if (info.isDate) {
+              badgeEl.textContent = info.ddayText;
+              badgeEl.className = `px-2 py-1.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 ${getTaskDdayBadgeClass(info, false)}`;
+            } else {
+              badgeEl.textContent = '마감일 선택';
+              badgeEl.className = 'px-2 py-1.5 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-extrabold whitespace-nowrap shrink-0';
+            }
+          };
+          tkDateInp?.addEventListener('input', () => syncDatePreview(tkDateInp, tkDatePreview));
+          tkDateInp?.addEventListener('change', () => syncDatePreview(tkDateInp, tkDatePreview));
+
           document.getElementById('form-add-task')?.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const dueDate = document.getElementById('tk-dday').value.trim();
+            if (!dueDate) { showToast('마감 날짜를 선택해주세요.'); return; }
             const { error } = await sb.from('tasks').insert({
               project_id: proj.id,
-              d_day: document.getElementById('tk-dday').value.trim(),
+              d_day: dueDate,
               category: document.getElementById('tk-cat').value,
               title: document.getElementById('tk-title').value.trim(),
               assignee: document.getElementById('tk-assignee').value.trim(),
               done: false
             });
             if (error) showToast('추가 실패: ' + error.message);
-            else { await loadProjectChildren(proj.id); render(); }
+            else { await loadProjectChildren(proj.id); render(); showToast('일정이 추가되었습니다!'); }
           });
 
           document.querySelectorAll('.chk-task').forEach(chk => {
             chk.addEventListener('change', async () => {
-              await sb.from('tasks').update({ done: chk.checked }).eq('id', chk.dataset.taskId);
+              const target = state.tasks.find(t => t.id === chk.dataset.taskId);
+              if (target) target.done = chk.checked;
+              render();
+              const { error } = await sb.from('tasks').update({ done: chk.checked }).eq('id', chk.dataset.taskId);
+              if (error) {
+                if (target) target.done = !chk.checked;
+                render();
+                showToast('상태 저장 실패: ' + error.message);
+              }
+            });
+          });
+
+          document.querySelectorAll('.btn-edit-task').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const task = state.tasks.find(t => t.id === btn.dataset.editTask);
+              if (!task) return;
+              const info = getTaskDueInfo(task.d_day);
+
+              openModal(`
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                  <h3 class="text-base font-extrabold text-slate-900">📅 일정 수정</h3>
+                  <button id="btn-tk-edit-close" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2">✕</button>
+                </div>
+                <form id="form-edit-task" class="space-y-3 text-xs sm:text-sm">
+                  <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-1">마감 날짜 (D-Day 자동 계산)</label>
+                    <div class="flex items-center gap-2">
+                      <input id="etk-date" type="date" value="${esc(info.iso)}" class="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold t-ring" />
+                      <span id="etk-preview" class="px-2.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap ${info.isDate ? getTaskDdayBadgeClass(info, false) : 'bg-slate-100 text-slate-500'}">
+                        ${info.isDate ? esc(info.ddayText) : '날짜 미지정'}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-xs font-bold text-slate-500 mb-1">카테고리</label>
+                      <select id="etk-cat" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold t-ring">
+                        ${TASK_CATS.map(c => `<option value="${esc(c)}" ${c === task.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-xs font-bold text-slate-500 mb-1">담당자</label>
+                      <input id="etk-assignee" type="text" value="${esc(task.assignee || '')}" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs t-ring" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-bold text-slate-500 mb-1">할 일</label>
+                    <input id="etk-title" type="text" required value="${esc(task.title)}" class="w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-semibold t-ring" />
+                  </div>
+                  <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" id="btn-tk-edit-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">취소</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl t-bg text-white text-xs font-bold shadow-sm">저장하기</button>
+                  </div>
+                </form>
+              `);
+
+              const etkDate = document.getElementById('etk-date');
+              const etkPreview = document.getElementById('etk-preview');
+              etkDate?.addEventListener('input', () => syncDatePreview(etkDate, etkPreview));
+              etkDate?.addEventListener('change', () => syncDatePreview(etkDate, etkPreview));
+              document.getElementById('btn-tk-edit-close').onclick = closeModal;
+              document.getElementById('btn-tk-edit-cancel').onclick = closeModal;
+
+              document.getElementById('form-edit-task').onsubmit = async (e) => {
+                e.preventDefault();
+                const nextDate = etkDate.value.trim();
+                const { error } = await sb.from('tasks').update({
+                  d_day: nextDate || task.d_day,
+                  category: document.getElementById('etk-cat').value,
+                  assignee: document.getElementById('etk-assignee').value.trim(),
+                  title: document.getElementById('etk-title').value.trim()
+                }).eq('id', task.id);
+
+                if (error) { showToast('수정 실패: ' + error.message); return; }
+                closeModal();
+                await loadProjectChildren(proj.id);
+                render();
+                showToast('일정이 수정되었습니다!');
+              };
             });
           });
 
